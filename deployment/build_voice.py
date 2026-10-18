@@ -69,7 +69,7 @@ def build(root: Path, output: Path) -> None:
                     archive.addfile(info, stream)
     partial.replace(output)
     checksum = digest(output)
-    output.with_name(output.name + ".sha256").write_text(f"{checksum}  {output.name}\n", encoding="ascii")
+    output.with_name(output.name + ".sha256").write_text(f"{checksum}  {output.name}\n", encoding="ascii", newline="\n")
     print(f"VOICE PACKAGE OK: {output} ({output.stat().st_size / 1024 / 1024:.2f} MiB)")
     print(f"SHA256: {checksum}")
 

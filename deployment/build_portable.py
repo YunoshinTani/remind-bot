@@ -174,7 +174,7 @@ def main():
                     destination.addfile(info, stream if path.is_file() else None)
     checksum = digest(partial_output)
     partial_output.replace(output)
-    output.with_suffix(output.suffix + ".sha256").write_text(f"{checksum}  {output.name}\n", encoding="ascii")
+    output.with_suffix(output.suffix + ".sha256").write_text(f"{checksum}  {output.name}\n", encoding="ascii", newline="\n")
     print(f"作成完了: {output}")
     print(f"サイズ: {output.stat().st_size / 1024 / 1024:.1f} MiB")
     print(f"SHA-256: {checksum}")

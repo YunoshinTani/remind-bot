@@ -37,6 +37,9 @@ class VoicePackageTests(unittest.TestCase):
         output = self.root / "dist/voice.tar.gz"
         with patch("deployment.build_voice.subprocess.run"), redirect_stdout(io.StringIO()):
             build(self.root, output)
+        expected_checksum = hashlib.sha256(output.read_bytes()).hexdigest()
+        self.assertEqual(output.with_name(output.name + ".sha256").read_bytes(),
+                         f"{expected_checksum}  voice.tar.gz\n".encode("ascii"))
         with tarfile.open(output) as archive:
             self.assertEqual(set(archive.getnames()), {
                 *(f"vendor/{name}/__init__.py" for name in VOICE_PACKAGES),
