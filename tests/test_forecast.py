@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import tempfile
 import unittest
@@ -12,6 +14,7 @@ from threading import Thread
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlsplit
 
+from remind_bot.__main__ import inspect_config
 from remind_bot.calendar import Calendar, CalendarError
 from remind_bot.config import load_config, load_pairs
 from remind_bot.discord_app import DiaryClient
@@ -92,6 +95,56 @@ class ForecastTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("2番 架空生徒2", result)
         self.assertIn("回収済み", result)
         self.assertEqual(self.store.connection.total_changes, before)
+
+    async def test_check_uses_same_historical_calendar_as_next_without_writing_live_db(self):
+        config = replace(self.config, calendar_source="myid")
+        now = self.now + timedelta(days=1)
+        target = START + timedelta(days=4)
+        production = Store(config.database)
+        self.addCleanup(production.close)
+        production.save_schedule(START, {"date": START.isoformat(), "is_school_day": False}, self.now)
+        service = DiaryService(config, production, Calendar(config, production))
+
+        def current_timetable(start: date, end: date | None = None) -> dict:
+            requested = (start + timedelta(days=n) for n in range(((end or start) - start).days + 1))
+            return {"dailyPlan": [
+                {"classDate": day.isoformat(), "isCanceled": False, "startTime": "08:40", "endTime": "16:00"}
+                for day in requested if day.weekday() < 5
+            ]}
+
+        with (patch.object(Calendar, "request_json", side_effect=current_timetable),
+              patch("remind_bot.__main__.datetime") as clock):
+            clock.now.return_value = now
+            forecast = await service.next_turn(1035, now, search_days=5)
+            self.assertIn("2026/10/19", forecast)
+            self.assertIn("35番", forecast)
+            self.assertIn("36番", forecast)
+            live_before = config.database.read_bytes()
+
+            with redirect_stdout(StringIO()) as output:
+                await inspect_config(config, target, preview=False)
+            self.assertIn("2026-10-19: 登校日 / 担当 35・36 番", output.getvalue())
+
+            with redirect_stdout(StringIO()) as output:
+                await inspect_config(config, target, preview=False, fresh=True)
+            self.assertIn("2026-10-19: 登校日 / 担当 37・38 番", output.getvalue())
+
+        self.assertIsNone(production.assignment(target))
+        self.assertEqual(config.database.read_bytes(), live_before)
+
+    async def test_myid_refetches_past_days_that_were_only_fetched_in_advance(self):
+        config = replace(self.config, calendar_source="myid")
+        calendar = Calendar(config, self.store)
+        prior = START - timedelta(days=1)
+        self.store.save_schedule(START, {"date": START.isoformat(), "is_school_day": False}, self.now - timedelta(days=1))
+        self.store.save_schedule(prior, {"date": prior.isoformat(), "is_school_day": False}, self.now)
+        next_day = self.now + timedelta(days=1)
+        fresh_day = {"date": START.isoformat(), "is_school_day": True}
+        with patch.object(calendar, "get_http_range", return_value={START: fresh_day}) as request:
+            result = await calendar.get_range(prior, START, next_day)
+        self.assertEqual([day.is_school_day for day in result], [False, True])
+        request.assert_called_once_with(START, START)
+        self.assertEqual(self.store.cached_schedule(START)["fetched_at"], next_day.isoformat())
 
     async def test_unknown_user_does_not_request_timetable(self):
         self.calendar.get_range = AsyncMock()

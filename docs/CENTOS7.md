@@ -45,7 +45,7 @@ cp examples/roster.example.csv roster.csv
 chmod 600 config.toml .env roster.csv
 ```
 
-サーバー上で通知先・起点・時刻・回収場所・MyiD URL・実際の名簿・Botトークンを設定します。例の値のまま起動しません。既存環境から移行する場合は、ひな形のコピーを省き、最新の設定・名簿・トークン・日程・DBを引き継ぎます。
+サーバー上で通知先・当番の起点・時刻・回収場所・名簿・Botトークンを設定します。`[calendar].source` に合った日程を用意します。ひな形の `file` を使う場合は `calendar.json` を作成します。`http` や `myid` を選ぶ場合は、対応するURLと必要な認証情報を設定します。移行時はバックアップから最新の運用ファイルとDBを引き継ぎます。[データソース別の設定例](CONFIGURATION.md#時間割の形式)
 
 ## 4. 実行環境と通信を確認する
 
@@ -55,13 +55,13 @@ chmod 600 config.toml .env roster.csv
 ./bot.sh unit-tests
 ```
 
-`doctor` はライブラリ・設定・HTTPS・WebSocket・時間割取得を確認し、投稿や本番DB変更は行いません。名簿照合やチャンネルへの権限は `members` と、必要なら `test` で確認します。
+`doctor` はライブラリ・設定・HTTPS・WebSocket・日程取得を確認します。名簿の照合結果は `members`、チャンネル権限と投稿・回収ボタンの動作は `test` で確認します。
 
 ```sh
 ./bot.sh test
 ```
 
-メンションなしの投稿で「回収テスト」を5分以内に押します。本番の当番・回収記録は変更しません。テスト中は通常のBotを停止してください。
+通常のBotを停止した状態でテストし、投稿の「回収テスト」を5分以内に押します。待ち時間は `./bot.sh test --duration 60` のように変更できます。[コマンドとオプション](COMMANDS.md#運用サーバーのコマンド)
 
 ## 5. 本番起動する
 

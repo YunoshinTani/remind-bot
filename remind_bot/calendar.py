@@ -190,7 +190,7 @@ class Calendar:
         return None
 
     def cached_day(self, target: date, now: datetime, *, refresh: bool = False) -> SchoolDay | None:
-        # ローカル日程は編集がすぐ反映される。HTTP の過去日は保存結果を使う。
+        # ローカル日程は編集がすぐ反映される。
         payload = self.read_override(target)
         if payload is not None:
             return self.parse(payload, target)
@@ -203,8 +203,11 @@ class Calendar:
             return None
         cached = self.store.cached_schedule(target)
         if cached is not None:
-            age = (now - datetime.fromisoformat(cached["fetched_at"])).total_seconds()
-            if target < now.date() or 0 <= age < self.config.refresh_seconds:
+            fetched_at = datetime.fromisoformat(cached["fetched_at"])
+            age = (now - fetched_at).total_seconds()
+            # 未来日の照会で得た暫定日程は、その日が過ぎたら取得し直す。
+            confirmed_history = fetched_at.astimezone(self.config.timezone).date() >= target and target < now.date()
+            if confirmed_history or 0 <= age < self.config.refresh_seconds:
                 try:
                     return self.parse(json.loads(cached["payload"]), target)
                 except CalendarError:

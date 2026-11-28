@@ -16,8 +16,8 @@ from .service import DiaryService
 from .store import Store
 
 
-async def inspect_config(config, target: date, *, preview: bool):
-    store = Store(":memory:")
+async def inspect_config(config, target: date, *, preview: bool, fresh: bool = False):
+    store = Store(":memory:") if fresh else Store.snapshot(config.database)
     try:
         now = datetime.now(config.timezone)
         service = DiaryService(config, store, Calendar(config, store))
@@ -82,6 +82,7 @@ def main():
     parser.add_argument("command", choices=("check", "preview", "members", "test", "run"))
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--date", type=date.fromisoformat, help="確認する日付 YYYY-MM-DD")
+    parser.add_argument("--fresh", action="store_true", help="check / preview で保存済みの担当・日程キャッシュを使わずに計算")
     parser.add_argument("--duration", type=int, default=300, help="動作テストでボタンを待つ秒数（1〜900、既定300）")
     parser.add_argument("--save", action="store_true", help="members で照合できたユーザーID・表示名を名簿CSVに保存")
     args = parser.parse_args()
@@ -89,6 +90,8 @@ def main():
         parser.error("--duration は1〜900秒で指定してください。")
     if args.save and args.command != "members":
         parser.error("--save は members コマンドでのみ使えます。")
+    if args.fresh and args.command not in {"check", "preview"}:
+        parser.error("--fresh は check / preview コマンドでのみ使えます。")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # ライブラリーの通信ログにトークン等を出さない。
     logging.getLogger("discord").setLevel(logging.WARNING)
@@ -99,7 +102,8 @@ def main():
         config = load_config(args.config, live=args.command in {"check", "members", "test", "run"})
         load_dotenv(args.config.resolve().parent / ".env")
         if args.command in {"check", "preview"}:
-            asyncio.run(inspect_config(config, args.date or datetime.now(config.timezone).date(), preview=args.command == "preview"))
+            asyncio.run(inspect_config(config, args.date or datetime.now(config.timezone).date(),
+                                       preview=args.command == "preview", fresh=args.fresh))
             return
         token = os.environ.get("DISCORD_TOKEN", "").strip()
         if not token:

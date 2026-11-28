@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 import json
 import sqlite3
 from datetime import date, datetime
@@ -12,6 +13,24 @@ class Store:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(str(path), timeout=10)
         self.connection.row_factory = sqlite3.Row
+        self._initialize_schema()
+
+    @classmethod
+    def snapshot(cls, path: Path) -> Store:
+        """読み取り専用で本番DBを開き、確認用の一時DBへコピーする。"""
+        store = cls(":memory:")
+        try:
+            if path.exists():
+                source_uri = path.resolve().as_uri() + "?mode=ro"
+                with closing(sqlite3.connect(source_uri, uri=True, timeout=10)) as source:
+                    source.backup(store.connection)
+                store._initialize_schema()
+        except BaseException:
+            store.close()
+            raise
+        return store
+
+    def _initialize_schema(self):
         self.connection.executescript("""
             PRAGMA foreign_keys = ON;
             CREATE TABLE IF NOT EXISTS schedules (
