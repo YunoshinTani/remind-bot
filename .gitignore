@@ -11,6 +11,7 @@ data/
 backups/
 *.sqlite3*
 *.log
+*.har
 __pycache__/
 *.egg-info/
 .pytest_cache/

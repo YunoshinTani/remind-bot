@@ -1,15 +1,25 @@
 from __future__ import annotations
 
 import asyncio
+from io import BytesIO
 import json
 from dataclasses import replace
 from http.server import ThreadingHTTPServer
 from threading import Thread
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from remind_bot.calendar import Calendar, CalendarError
+from remind_bot.calendar import Calendar, CalendarError, MyiDAuthError
 
 from tests.helpers import DiaryFixture, QuietHandler, START, stamp
+
+
+MYID_URL = "https://myid-app.net/app/mobile_myid/v3/study-plan/get-class-plan-daily-list"
+MYID_ENV = {
+    "MYID_AUTHORIZATION": "Basic dGVzdDp0ZXN0",
+    "MYID_MOBILE_SESSION_KEY": "example-session-key",
+    "MYID_SECURITY_ID": "1234",
+}
 
 
 class CalendarTests(DiaryFixture):
@@ -103,3 +113,43 @@ class CalendarTests(DiaryFixture):
         # 午前中だけの授業でも登校日として扱う。
         short_day = calendar.normalize_myid({"dailyPlan": [{"classDate": START.isoformat(), "isCanceled": False, "startTime": "08:40:00", "endTime": "10:10:00"}]}, START)
         self.assertTrue(calendar.parse(short_day, START).is_school_day)
+
+    def test_myid_session_headers_take_priority_and_stay_off_redirects(self):
+        config = replace(self.config, calendar_source="myid", calendar_url=MYID_URL)
+        calendar = Calendar(config, self.store)
+        with (
+            patch.dict("os.environ", {**MYID_ENV, "TIMETABLE_API_TOKEN": "example-bearer"}),
+            patch("remind_bot.calendar.urlopen", return_value=BytesIO(b'{"dailyPlan": []}')) as open_url,
+        ):
+            calendar.get_http(START)
+        request = open_url.call_args.args[0]
+        self.assertEqual(request.get_header("Authorization"), MYID_ENV["MYID_AUTHORIZATION"])
+        self.assertEqual(request.get_header("Mobilesessionkey"), MYID_ENV["MYID_MOBILE_SESSION_KEY"])
+        self.assertEqual(request.get_header("Securityid"), MYID_ENV["MYID_SECURITY_ID"])
+        self.assertEqual(set(request.headers), {"Accept", "User-agent"})
+
+    def test_myid_session_rejects_missing_settings_and_other_destinations_before_request(self):
+        config = replace(self.config, calendar_source="myid", calendar_url=MYID_URL)
+        incomplete = {**MYID_ENV, "MYID_MOBILE_SESSION_KEY": ""}
+        with patch("remind_bot.calendar.urlopen") as open_url:
+            with patch.dict("os.environ", incomplete), self.assertRaisesRegex(MyiDAuthError, "3項目"):
+                Calendar(config, self.store).get_http(START)
+            with patch.dict("os.environ", MYID_ENV):
+                for url in (MYID_URL.replace("https:", "http:"), MYID_URL.replace("myid-app.net", "example.invalid"),
+                            MYID_URL + "-other"):
+                    with self.subTest(url=url), self.assertRaisesRegex(MyiDAuthError, "calendar.url"):
+                        Calendar(replace(config, calendar_url=url), self.store).get_http(START)
+            open_url.assert_not_called()
+
+    def test_generic_http_uses_only_its_bearer_token_with_myid_settings_present(self):
+        config = replace(self.config, calendar_source="http", calendar_url="https://example.invalid/?date={date}")
+        calendar = Calendar(config, self.store)
+        with (
+            patch.dict("os.environ", {**MYID_ENV, "TIMETABLE_API_TOKEN": "example-bearer"}),
+            patch("remind_bot.calendar.urlopen", return_value=BytesIO(b"{}")) as open_url,
+        ):
+            calendar.request_json(START)
+        request = open_url.call_args.args[0]
+        self.assertEqual(request.get_header("Authorization"), "Bearer example-bearer")
+        self.assertFalse(request.has_header("Mobilesessionkey"))
+        self.assertFalse(request.has_header("Securityid"))

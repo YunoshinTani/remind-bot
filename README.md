@@ -43,7 +43,7 @@ Discordで日誌当番の通知・回収記録・次の担当日の照会を行�
 | 設定形式とAPI応答 | [設定リファレンス](docs/CONFIGURATION.md) |
 | 架空のDiscord表示例 | [表示サンプル](docs/DISPLAY_EXAMPLES.md) |
 | 検証方法・確認範囲 | [動作確認](docs/TEST_RESULTS.md) |
-| 公開用ZIP・新しいGitリポジトリ | [公開手順](docs/PUBLICATION.md) |
+| GitHubへの反映・公開用ZIP | [公開手順](docs/PUBLICATION.md) |
 
 ## フォルダ構成
 
@@ -74,6 +74,8 @@ Python 3.11以降を使い、プロジェクトのルートから実行します
 ## 編集から更新まで
 
 通知文は `remind_bot/messages.py`、実際の回収・提出場所はサーバーの設定で管理します。接続先の準備と更新手順は [開発ガイド](docs/DEVELOPMENT.md#サーバーへ反映する) を参照してください。
+
+VS Code の「ターミナル」→「タスクの実行」から **公開: 日誌リマインダーボット（学校サーバー）** を選択します。PowerShell からも同じ更新を実行できます。
 
 ```powershell
 .\deployment\update_school.ps1

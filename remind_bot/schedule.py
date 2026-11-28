@@ -1,4 +1,4 @@
-"""MyiDの時間割照会。通知・巡回用の記録やキャッシュは変更しない。"""
+"""MyiDまたは日程上書きファイルの時間割照会。"""
 from __future__ import annotations
 
 import asyncio
@@ -7,7 +7,7 @@ from datetime import date, datetime, time
 import re
 
 from . import messages
-from .calendar import Calendar, CalendarError
+from .calendar import Calendar, CalendarError, MyiDAuthError
 
 
 @dataclass(frozen=True)
@@ -75,6 +75,14 @@ class ScheduleQuery:
         # 時間割の照会同士だけを制限し、通知・回収のロックは保持しない。
         self.lock = asyncio.Lock()
 
+    def load_lessons(self, target: date) -> tuple[Lesson, ...]:
+        override = self.calendar.read_override(target)
+        if override is not None and "dailyPlan" in override:
+            payload = override
+        else:
+            payload = self.calendar.request_json(target)
+        return parse_lessons(self.calendar, payload, target)
+
     async def lookup(self, value: str | None, now: datetime) -> str | tuple[str, ...]:
         today = now.astimezone(self.calendar.config.timezone).date()
         try:
@@ -86,7 +94,9 @@ class ScheduleQuery:
         if self.lock.locked():
             return messages.SCHEDULE_BUSY
         async with self.lock:
-            async with asyncio.timeout(20):
-                payload = await asyncio.to_thread(self.calendar.request_json, target)
-                lessons = parse_lessons(self.calendar, payload, target)
-                return messages.schedule_pages(target, lessons)
+            try:
+                async with asyncio.timeout(20):
+                    lessons = await asyncio.to_thread(self.load_lessons, target)
+            except MyiDAuthError:
+                return messages.SCHEDULE_MYID_AUTH_ERROR
+            return messages.schedule_pages(target, lessons)

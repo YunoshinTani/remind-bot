@@ -1,0 +1,34 @@
+{
+  "version": "2.0.0",
+  "options": { "cwd": "${workspaceFolder}" },
+  "presentation": {
+    "reveal": "always",
+    "panel": "dedicated",
+    "focus": true,
+    "clear": true
+  },
+  "tasks": [
+    {
+      "label": "公開: 日誌リマインダーボット（学校サーバー）",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
+        "-File", "${workspaceFolder}/deployment/update_school.ps1"
+      ],
+      "problemMatcher": [],
+      "detail": "ローカルでテストし、SSHで学校サーバーのBotを更新します。SSHパスワードはターミナルで入力します。"
+    },
+    {
+      "label": "日誌リマインダーボット: 更新パッケージの作成",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
+        "-File", "${workspaceFolder}/deployment/update_school.ps1", "-PrepareOnly"
+      ],
+      "problemMatcher": [],
+      "detail": "PCのdistに更新アーカイブを作成し、SHA-256を表示します。"
+    }
+  ]
+}

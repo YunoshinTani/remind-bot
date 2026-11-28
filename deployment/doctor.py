@@ -22,7 +22,7 @@ async def main():
     print("LIBRARIES OK: 同梱ライブラリを読み込めました。")
     import aiohttp
     from dotenv import load_dotenv
-    from remind_bot.calendar import Calendar
+    from remind_bot.calendar import Calendar, CalendarError
     from remind_bot.config import load_config
     from remind_bot.store import Store
     load_dotenv(ROOT / ".env")
@@ -49,6 +49,9 @@ async def main():
         target = max(now.date(), config.start_date)
         schedule = await Calendar(config, store).get(target, now)
         print(f"TIMETABLE OK: {target} / {'登校日' if schedule.is_school_day else '授業なし'}")
+    except CalendarError as exc:
+        # CalendarError のメッセージには URL・認証情報・応答本文を含めない。
+        raise SystemExit(f"TIMETABLE FAILED: {exc}") from None
     finally:
         store.close()
     print("確認完了。通知の送信・本番データベースの変更は行っていません。")

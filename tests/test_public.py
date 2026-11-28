@@ -19,7 +19,7 @@ class PublicSourceTests(unittest.TestCase):
         self.allowed = {
             "README.md", "LICENCE", ".gitignore", ".env.example", "config.example.toml",
             "remind_bot/__main__.py", "docs/PUBLICATION.md", "tests/test_sample.py",
-            "examples/roster.example.csv", ".vscode/settings.json",
+            "examples/roster.example.csv", ".vscode/settings.json", ".vscode/tasks.json",
             "deployment/build_public.py", "deployment/update_school.ps1", "deployment/bot.sh",
             "deployment/runtime.json", "deployment/connection.example.json",
         }

@@ -164,6 +164,7 @@ SCHEDULE_INVALID_DATE = warning("日付の形式を確認してください", "`
 SCHEDULE_UNAVAILABLE = warning("授業の詳細を取得できません", "このコマンドはMyiDの時間割を使用する設定で利用できます。")
 SCHEDULE_BUSY = warning("時間割を確認中です", "少し待ってから、もう一度 `/schedule` を実行してください。")
 SCHEDULE_ERROR = warning("時間割を取得できませんでした", "少し待ってから、もう一度 `/schedule` を実行してください。")
+SCHEDULE_MYID_AUTH_ERROR = warning("MyiDの時間割を取得できませんでした", "BotのMyiD連携で認証またはアクセス権限のエラーが発生しています。スマホのMyiDアプリで時間割を確認してください。")
 SCHEDULE_TIMEOUT = warning("時間割の取得に時間がかかっています", "少し待ってから、もう一度 `/schedule` を実行してください。")
 
 

@@ -1,8 +1,14 @@
-# 公開用ソースと新しいリポジトリ
+# ソースコードの公開
 
 [READMEへ戻る](../README.md) · [ディレクトリ構成](STRUCTURE.md)
 
 公開版には架空の氏名・名簿・時間割と、一般化した運用手順を含めます。実際のDiscordメッセージへのリンクや個別の在籍・照合結果は掲載しません。導入先固有の詳細が必要な場合は、開発者へDiscordのDMでお問い合わせください。
+
+## 既存のGitHubリポジトリを更新する
+
+普段使う `remind-bot/` がGitの作業フォルダです。ここで編集・テストし、公開するソースと文書をステージします。`git diff --cached` で内容を確認してからコミットし、`origin` へpushします。
+
+`deployment/connection.local.json`、`.env`、通信記録の `.har`、`backups/`、`dist/` は `.gitignore` の対象です。学校サーバーのBotを更新する場合は、別途 [VS Codeの公開タスク](DEVELOPMENT.md#サーバーへ反映する) を実行します。
 
 ## 公開用ZIPを作る
 

@@ -3,16 +3,19 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import date
+from email.message import Message
 from http.server import ThreadingHTTPServer
 import json
 from threading import Event, Thread
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from remind_bot import messages
-from remind_bot.calendar import Calendar, CalendarError
+from remind_bot.calendar import Calendar, CalendarError, MyiDAuthError
 from remind_bot.discord_app import DiaryClient
 from remind_bot.schedule import ScheduleQuery
+from remind_bot.service import DiaryService
 from tests.helpers import DiaryFixture, QuietHandler, START, make_interaction, stamp
 
 
@@ -134,6 +137,39 @@ class ScheduleTests(DiaryFixture):
         self.request_json.reset_mock()
         self.assertEqual(await self.query.lookup(None, stamp()), messages.SCHEDULE_UNAVAILABLE)
         self.request_json.assert_not_called()
+
+    async def test_myid_401_preserves_unknown_day_and_gives_a_private_safe_message(self):
+        calendar = Calendar(self.config, self.store)
+        failure = HTTPError("https://example.invalid/private?token=secret", 401, "Unauthorized", Message(), None)
+        with patch("remind_bot.calendar.urlopen", side_effect=failure):
+            with self.assertRaisesRegex(MyiDAuthError, r"HTTP 401") as error:
+                await calendar.get(START, stamp())
+            self.assertNotIn("secret", str(error.exception))
+            result = await ScheduleQuery(calendar).lookup(None, stamp())
+        self.assertEqual(result, messages.SCHEDULE_MYID_AUTH_ERROR)
+        self.assertIsNone(self.store.cached_schedule(START))
+
+    async def test_myid_override_runs_notifications_and_schedule_with_api_unavailable(self):
+        target = START.replace(day=16)
+        self.store.save_schedule(START, {"date": START.isoformat(), "is_school_day": True}, stamp())
+        path = self.root / "overrides.json"
+        path.write_text(json.dumps({"days": [
+            {"date": target.isoformat(), "is_school_day": True, "dailyPlan": [lesson(target)]},
+            {"date": "2026-10-17", "is_school_day": False},
+            {"date": "2026-10-18", "is_school_day": False, "dailyPlan": []},
+        ]}), encoding="utf-8")
+        self.calendar.config = config = replace(self.config, overrides_file=path)
+        self.request_json.side_effect = MyiDAuthError("HTTP 401")
+        service = DiaryService(config, self.store, self.calendar, self.sender)
+        now = stamp(target, clock="08:10")
+        await service.tick(now)
+        self.assertEqual([notification.kind for notification in self.sender.sent], ["morning"])
+        self.assertEqual(json.loads(self.store.assignment(target)["numbers"]), [33, 34])
+        self.assertIn("科目A", "\n".join(await self.query.lookup(None, now)))
+        self.assertIn("授業の登録がありません", "\n".join(await self.query.lookup("2026-10-18", now)))
+        self.request_json.assert_not_called()
+        self.assertEqual(await self.query.lookup("2026-10-17", now), messages.SCHEDULE_MYID_AUTH_ERROR)
+        self.request_json.assert_called_once_with(START.replace(day=17))
 
     async def test_long_schedule_splits_at_lesson_boundaries_and_keeps_every_lesson(self):
         self.request_json.return_value = {"dailyPlan": [

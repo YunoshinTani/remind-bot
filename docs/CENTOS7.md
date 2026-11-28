@@ -92,6 +92,8 @@ tail -f data/bot.log
 
 PCの `deployment/connection.example.json` を `deployment/connection.local.json` へコピーし、実際のSSH接続先・絶対パスを記入します。既存の個人用設定は上書きしません。接続設定はGit管理外です。詳しくは [開発ガイド](DEVELOPMENT.md#サーバーへ反映する) を参照してください。
 
+Windows の VS Code から更新する場合は「ターミナル」→「タスクの実行」→ **公開: 日誌リマインダーボット（学校サーバー）** を選択します。PowerShell から更新する場合は次のコマンドを実行します。
+
 ```powershell
 .\deployment\update_school.ps1
 ```

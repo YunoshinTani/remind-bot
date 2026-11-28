@@ -71,6 +71,10 @@ Copy-Item -LiteralPath deployment/connection.example.json -Destination deploymen
 
 `destination` を実際の `ユーザー名@ホスト名`、`remote_root` をホーム配下の設置先の絶対パスに変更します。末尾は `/remind-bot-centos7` です。スペース・親ディレクトリ参照は使えません。パスワードは保存せず、SSH画面で入力します。例示用の `.invalid` ホストでは更新を開始しません。
 
+Windows の VS Code で「ターミナル」→「タスクの実行」を開き、**公開: 日誌リマインダーボット（学校サーバー）** を選択します。SSH が求めるパスワードは専用ターミナルで入力します。手元でアーカイブを作る場合は **日誌リマインダーボット: 更新パッケージの作成** を選択します。
+
+PowerShell から実行する場合は、プロジェクトのルートで次のコマンドを使います。
+
 ```powershell
 .\deployment\update_school.ps1
 ```

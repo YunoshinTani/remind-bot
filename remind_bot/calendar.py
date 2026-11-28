@@ -14,7 +14,18 @@ from .config import Config, ConfigError, parse_time
 from .store import Store
 
 
+MYID_AUTH_ENV = {
+    "Authorization": "MYID_AUTHORIZATION",
+    "MobileSessionKey": "MYID_MOBILE_SESSION_KEY",
+    "SecurityId": "MYID_SECURITY_ID",
+}
+
+
 class CalendarError(ValueError):
+    pass
+
+
+class MyiDAuthError(CalendarError):
     pass
 
 
@@ -110,12 +121,31 @@ class Calendar:
             raise CalendarError(f"{target}: 日程がありません。休日も明示してください。")
         return matches[0] if matches else None
 
+    def apply_myid_auth(self, request: Request) -> bool:
+        headers = {header: os.environ.get(name, "").strip() for header, name in MYID_AUTH_ENV.items()}
+        if not any(headers.values()):
+            return False
+        if not all(headers.values()):
+            raise MyiDAuthError("MyiD の認証には MYID_AUTHORIZATION・MYID_MOBILE_SESSION_KEY・MYID_SECURITY_ID の3項目が必要です。")
+        scheme, _, credentials = headers["Authorization"].partition(" ")
+        if scheme.lower() != "basic" or not credentials or any(char.isspace() for char in credentials):
+            raise MyiDAuthError("MYID_AUTHORIZATION に Basic で始まる Authorization ヘッダーの値を指定してください。")
+        url = urlsplit(request.full_url)
+        if (url.scheme != "https" or url.netloc.lower() not in {"myid-app.net", "myid-app.net:443"}
+                or url.path != "/app/mobile_myid/v3/study-plan/get-class-plan-daily-list"):
+            raise MyiDAuthError("MyiD の認証を使う場合は calendar.url に MyiD の HTTPS 時間割 URL を設定してください。")
+        for name, value in headers.items():
+            request.add_unredirected_header(name, value)
+        return True
+
     def request_json(self, target: date, end: date | None = None) -> dict:
-        headers = {"Accept": "application/json", "User-Agent": "class-diary-remind-bot/0.1"}
+        request = Request(self.request_url(target, end), headers={
+            "Accept": "application/json", "User-Agent": "class-diary-remind-bot/0.1",
+        })
+        uses_myid_auth = self.config.calendar_source == "myid" and self.apply_myid_auth(request)
         token = os.environ.get("TIMETABLE_API_TOKEN", "")
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        request = Request(self.request_url(target, end), headers=headers)
+        if token and not uses_myid_auth:
+            request.add_header("Authorization", f"Bearer {token}")
         try:
             with urlopen(request, timeout=self.config.timeout_seconds) as response:
                 # 誤った接続先から巨大な応答を読み込まない。
@@ -127,8 +157,12 @@ class Calendar:
         except CalendarError:
             raise
         except HTTPError as exc:
+            if self.config.calendar_source == "myid" and exc.code in (401, 403):
+                raise MyiDAuthError(
+                    f"{target}: MyiD API の認証またはアクセス権限を確認してください（HTTP {exc.code}）。"
+                ) from None
             raise CalendarError(f"{target}: 時間割 API が HTTP {exc.code} を返しました。") from None
-        except (URLError, TimeoutError, OSError, ValueError) as exc:
+        except (URLError, TimeoutError, OSError, ValueError):
             raise CalendarError(f"{target}: 時間割 API の取得・JSON 解釈に失敗しました。") from None
 
     def get_http(self, target: date) -> dict:
@@ -150,12 +184,16 @@ class Calendar:
             grouped[day].append(lesson)
         return {day: self.normalize_myid({"dailyPlan": lessons}, day) for day, lessons in grouped.items()}
 
+    def read_override(self, target: date) -> dict | None:
+        if self.config.overrides_file:
+            return self.read_file(self.config.overrides_file, target, optional_day=True)
+        return None
+
     def cached_day(self, target: date, now: datetime, *, refresh: bool = False) -> SchoolDay | None:
         # ローカル日程は編集がすぐ反映される。HTTP の過去日は保存結果を使う。
-        if self.config.overrides_file:
-            payload = self.read_file(self.config.overrides_file, target, optional_day=True)
-            if payload is not None:
-                return self.parse(payload, target)
+        payload = self.read_override(target)
+        if payload is not None:
+            return self.parse(payload, target)
         if self.config.calendar_source == "file":
             payload = self.read_file(self.config.calendar_file, target)
             if payload is None:

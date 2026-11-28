@@ -8,7 +8,7 @@ ROOT_FILES = {
     "README.md", "LICENCE", "pyproject.toml", "requirements.lock", ".env.example", "config.example.toml",
 }
 PUBLIC_EXTRA_FILES = {
-    ".gitignore", ".vscode/settings.json", "deployment/bot.sh", "deployment/update_school.ps1",
+    ".gitignore", ".vscode/settings.json", ".vscode/tasks.json", "deployment/bot.sh", "deployment/update_school.ps1",
     "deployment/runtime.json", "deployment/requirements-extra.lock", "deployment/connection.example.json",
 }
 RETIRED_FILES = (

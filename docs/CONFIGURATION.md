@@ -10,7 +10,7 @@
 
 | ファイル・項目 | 設定するもの |
 | --- | --- |
-| `.env` | `DISCORD_TOKEN`、必要な場合の `TIMETABLE_API_TOKEN` |
+| `.env` | `DISCORD_TOKEN`、時間割APIの認証情報 |
 | `config.toml` の `[discord]` | サーバー・通知先チャンネルのID、名前からの照合の有効化 |
 | `[rotation]` | 名簿のパス、巡回の起点日、最初の組番号 |
 | `[notifications]` | タイムゾーン、通知時刻、回収期限、回収・提出場所、提出通知の有効化、通知の猶予・判定間隔 |
@@ -74,6 +74,16 @@ Bot が `@everyone` を送信しても、受信側の通知設定によって通
 
 `calendar.source = "myid"` として、利用する時間割のGET URL を `calendar.url` に設定します。URLの `startDayTos` と `endDayTos` は、判定する日付の `YYYY/MM/DD` に毎回置き換えます。URLに含まれていた期間に固定されることはありません。
 
+MyiDの時間割リクエストがセッション認証を使う場合は、運用サーバーの `.env` に次の3項目を設定します。
+
+| 環境変数 | リクエストヘッダーの値 |
+| --- | --- |
+| `MYID_AUTHORIZATION` | `Authorization` の値全体。先頭の `Basic ` も含める |
+| `MYID_MOBILE_SESSION_KEY` | `mobilesessionkey` の値 |
+| `MYID_SECURITY_ID` | `securityid` の値 |
+
+3項目を設定すると、MyiDでは `TIMETABLE_API_TOKEN` より優先します。これらの値の送信先は `https://myid-app.net` の時間割エンドポイントに限定します。セッションが失効したら有効な値に更新してください。設定後は `./bot.sh doctor` で接続を確認してからBotを再起動します。
+
 応答の `dailyPlan` に対象日の授業があり、`isCanceled=false` の授業が1件以上あれば登校日とします。授業なし・全件休講なら通知せず、担当も進めません。APIエラーや不正な応答は休校と判断せず保留します。授業がない学校行事など、APIに載らない登校日は `overrides_file` で上書きしてください。
 
 授業終了時刻は、その日の有効な授業の最終終了時刻を使います。提出リマインドは `dismissal_enabled` で切り替えます。朝と昼の通知には、設定した `morning_time` と `lunch_time` を使います。変更操作は [運用手順](OPERATIONS.md#6-通知時刻通知先の変更) を参照してください。
@@ -111,6 +121,34 @@ lunch_time = "data.lunch_start"
 
 通知・巡回の登校日判定では、当日の日程は既定で5分ごとに更新し、取得した過去の日程はデータベースに保持します。開始日から当日までの履歴を取得できる必要があります。過去を返さない API の場合は、`overrides_file` に同じ `days` 形式のファイルを指定して過去日程を補ってください。上書きファイルは API より優先されます。
 
+### 日程上書きファイルに授業の詳細を登録する場合
+
+`calendar.source = "myid"` のとき、`overrides_file` の各日付に `dailyPlan` を追加すると、`/schedule` はその授業一覧を使います。授業がない日は `"dailyPlan": []` を指定できます。`dailyPlan` を省いた日付の授業詳細は MyiD から取得します。
+
+```json
+{
+  "days": [
+    {
+      "date": "2026-10-19",
+      "is_school_day": true,
+      "dismissal_time": "10:10",
+      "dailyPlan": [
+        {
+          "classDate": "2026-10-19",
+          "period": 1,
+          "startTime": "08:40",
+          "endTime": "10:10",
+          "subjectName": "科目A",
+          "isCanceled": false
+        }
+      ]
+    }
+  ]
+}
+```
+
+`classDate` は日付欄と同じ値にします。`period`、`subjectName`、`facilityName`、`lecturerName` は任意です。通知と当番の計算には同じ日付の `is_school_day` と `dismissal_time` を使います。`dismissal_time` を省くと設定の既定時刻を使います。
+
 ## 保存する情報と判定の方針
 
 - `[storage].database` で指定したSQLiteに、日程キャッシュ・確定した担当・回収記録・送信履歴を保存します。
@@ -118,6 +156,6 @@ lunch_time = "data.lunch_start"
 - 通知には設定した猶予時間があり、期限を過ぎた古い通知は送信しません。送信直前に記録し、通信結果が不明な場合は自動再送を止めます。
 - APIエラーや欠けた日程から登校日・休校日を推測せず、判定を保留します。
 - `/next` は未来の担当・回収・通知記録を確定せず、時間割に基づく予定を表示します。
-- `/schedule` は任意の日の授業詳細を毎回MyiDから取得し、科目・教室・教員名をDBに保存しません。通知用の日程キャッシュも更新しません。
+- `/schedule` は任意の日の授業詳細を毎回取得し、科目・教室・教員名をDBに保存しません。通知用の日程キャッシュも更新しません。
 
 日常の確認方法、回収期限後の動作、バックアップ、起点の変更は [運用手順](OPERATIONS.md) にまとめています。データの配置は [構成ガイド](STRUCTURE.md)、テストの実行は [開発ガイド](DEVELOPMENT.md#自動テストの構成) を参照してください。

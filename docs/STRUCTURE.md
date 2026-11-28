@@ -16,7 +16,7 @@ remind-bot/
 ├─ tests/               自動テスト
 ├─ docs/                利用・運用・開発・公開の手順
 ├─ examples/            架空の名簿・日程・設定
-├─ .vscode/settings.json 開発用のエディタ設定
+├─ .vscode/             エディタ設定と学校サーバーの更新タスク
 ├─ config.example.toml  サーバー設定のひな形
 ├─ .env.example         環境変数のひな形
 ├─ pyproject.toml       Pythonバージョン・依存関係・型チェック設定
@@ -43,7 +43,7 @@ remind-bot/
 | `backups/` | 私有の旧ファイルなど。認証情報・個人情報を含む可能性があり公開不可 |
 | `dist/` | 更新tar.gz・同梱tar.gz・公開ZIPの出力先。Git管理外 |
 
-`.vscode/sftp.json` などの接続設定は非公開です。公開用ZIPは `settings.json` だけを選びます。フォルダ全体をそのまま共有しないでください。
+`.vscode/sftp.json` などの接続設定は非公開です。公開用ZIPには `.vscode/settings.json` と `.vscode/tasks.json` が入ります。
 
 ## ルート直下のひな形
 
