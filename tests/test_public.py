@@ -28,6 +28,8 @@ class PublicSourceTests(unittest.TestCase):
             "calendar-overrides.json", "data/state.sqlite3", "data/bot.log", "backups/private.zip",
             "dist/old-bundle.tar.gz", ".venv/private.txt", ".cache/private.txt", ".vscode/sftp.json",
             "deployment/connection.local.json", "deployment/operations.local.md",
+            "server.local/current/.env", "server.local/current/.sync.json", "server.local/current/myid-login.local.json",
+            "server.local/previous-01/roster.csv", "server.local/current/data/remind-bot.sqlite3",
             "deployment/debug.local.py", "docs/operations.local.md",
             "remind_bot/__pycache__/private.py", "docs/.private/private.md",
         }

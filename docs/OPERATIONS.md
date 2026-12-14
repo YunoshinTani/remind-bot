@@ -2,7 +2,7 @@
 
 [README](../README.md) · [コマンド](COMMANDS.md) · [設定とデータソース](CONFIGURATION.md)
 
-本番の設定・名簿・トークン・DBは運用サーバーで管理します。PCはコードの編集・テスト・配布用です。以下の接続先・氏名・日付は説明用の例です。実際の運用先やDiscord投稿の詳細は、開発者へDiscordのDMでお問い合わせください。
+本番の設定・名簿・トークン・DBは運用サーバーで管理します。設定変更には [VS Codeで取得・編集・反映する方法](SERVER_SYNC.md) と、このページのSSHで直接操作する方法があります。以下の接続先・氏名・日付は説明用の例です。
 
 ## 1. 通知と回収の動作
 
@@ -143,7 +143,7 @@ poll_seconds = 20
 
 ### MyiD APIの認証エラーが続く場合
 
-`./bot.sh doctor` の時間割チェックで HTTP 401 または 403 が出た場合は、[MyiDの認証設定](CONFIGURATION.md#myid-apiを使う場合)とセッションの有効性を確認してください。`.env` の認証情報を更新した後は、`doctor` で再確認し、Botを再起動します。
+`./bot.sh doctor` の時間割チェックで HTTP 401 または 403 が出た場合は、[MyiDの認証設定](CONFIGURATION.md#myid-apiを使う場合)とセッションの有効性を確認してください。[自動取得](CONFIGURATION.md#セッションキーを自動取得する場合) を有効にしていてログインエラーが続く場合は、ログイン設定の資格情報を確認します。設定を更新した後は `doctor` で再確認し、Botを再起動します。
 
 復旧までの間は、確認できた日付を上の `calendar-overrides.json` に追加できます。通知と当番の計算には `is_school_day` を使うため、休校日も明示してください。過去の日程でDBに取得結果が残っていない日は、当番を計算するために補う必要があります。
 
@@ -168,7 +168,7 @@ backup_dir="backups/manual-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$backup_dir"
 cp -- config.toml roster.csv .env "$backup_dir/"
 cp -a -- data "$backup_dir/"
-for schedule_file in calendar.json calendar-overrides.json; do
+for schedule_file in calendar.json calendar-overrides.json myid-login.local.json; do
     if [ -f "$schedule_file" ]; then
         cp -- "$schedule_file" "$backup_dir/"
     fi

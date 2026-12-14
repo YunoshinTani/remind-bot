@@ -23,7 +23,7 @@
 次のものは公開用ZIPへ含めません。
 
 - `.git/` と過去のコミット・名前・メールアドレス
-- 本番設定・トークン・実名簿・日程上書き・DB・ログ
+- 本番設定・トークン・実名簿・日程上書き・DB・ログ、取得した `server.local/` 全体
 - `deployment/connection.local.json`、`operations.local.md` などの個人用ファイル
 - SFTPの個人用設定、`.venv/`、キャッシュ、バックアップ、過去の配布物
 

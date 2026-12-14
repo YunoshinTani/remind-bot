@@ -24,6 +24,7 @@ remind-bot/
 ├─ LICENCE              ライセンスと著作者表記
 ├─ .venv/               PCのPython環境（非公開）
 ├─ .cache/              ビルド用ダウンロード（非公開）
+├─ server.local/        取得した本番設定・日誌DB・前回分の退避先（非公開）
 ├─ backups/             非公開のバックアップ
 └─ dist/                作成した配布物
 ```
@@ -40,6 +41,7 @@ remind-bot/
 | `.vscode/` | Python環境・テスト検出・文字コードなどの開発用設定 |
 | `.venv/` | PCで作成する環境。OSをまたいで転送しない |
 | `.cache/` | Python・wheelのダウンロードキャッシュ |
+| `server.local/current/` | [PCでの設定変更](SERVER_SYNC.md) の作業場所。直前の取得内容は同階層の `previous-*/` に退避 |
 | `backups/` | 私有の旧ファイルなど。認証情報・個人情報を含む可能性があり公開不可 |
 | `dist/` | 更新tar.gz・同梱tar.gz・公開ZIPの出力先。Git管理外 |
 
@@ -61,6 +63,7 @@ PCの表示確認は `examples/config.demo.toml` を指定します。相対パ�
 ├─ config.toml          本番設定（非公開）
 ├─ roster.csv           実名・Discord ID・在籍状態（非公開）
 ├─ .env                 Botトークン（非公開）
+├─ myid-login.local.json MyiD自動ログイン設定（使用時・非公開）
 ├─ calendar-overrides.json 日程の上書き（使用時・非公開）
 ├─ data/                DB・ログ・PIDなど（非公開）
 ├─ updates/             受け取った更新アーカイブの展開先

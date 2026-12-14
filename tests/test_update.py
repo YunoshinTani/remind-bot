@@ -75,6 +75,7 @@ class UpdateTests(unittest.TestCase):
         self.manifest({"remind_bot/service.py": b"new = True\n"})
         with patch("deployment.apply_update.run_bot", return_value=0), patch("deployment.apply_update.wait_for_connection"), redirect_stdout(io.StringIO()):
             backup = apply_update(self.root, self.payload)
+        assert backup is not None
         self.assertEqual((backup / "remind_bot/service.py").read_bytes(), b"old = True\n")
         self.assertEqual((self.root / "remind_bot/service.py").read_bytes(), b"new = True\n")
         self.assertEqual((self.root / "data/state.sqlite3").read_bytes(), b"production diary records")
@@ -127,6 +128,7 @@ class UpdateTests(unittest.TestCase):
         self.migration_manifest()
         with patch("deployment.apply_update.run_bot", return_value=0), patch("deployment.apply_update.wait_for_connection"), redirect_stdout(io.StringIO()):
             backup = apply_update(self.root, self.payload)
+        assert backup is not None
         self.assertFalse((self.root / "OPERATIONS.md").exists())
         self.assertEqual((self.root / "docs/OPERATIONS.md").read_bytes(), b"new guide")
         self.assertEqual((backup / "OPERATIONS.md").read_bytes(), b"old guide")
@@ -165,6 +167,7 @@ class UpdateTests(unittest.TestCase):
         self.manifest({"remind_bot/service.py": b"new = True\n"})
         with patch("deployment.apply_update.run_bot", return_value=0), patch("deployment.apply_update.wait_for_connection"), redirect_stdout(io.StringIO()):
             backup = apply_update(self.root, self.payload)
+        assert backup is not None
         self.assertEqual((self.root / "remind_bot/service.py").read_bytes(), b"new = True\n")
         for name in protected:
             self.assertEqual((self.root / name).read_bytes(), previous[name])

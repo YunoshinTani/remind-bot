@@ -32,6 +32,7 @@
 | 確認したいこと | 文書 |
 | --- | --- |
 | 初めて導入する | [初期設定](docs/START_HERE.md) · [CentOS 7での構築・更新](docs/CENTOS7.md) |
+| PCから本番設定を変更する、記録を取り込む | [VS Codeで設定とデータを同期する](docs/SERVER_SYNC.md) |
 | 日程・通知・名簿の設定を調べる | [設定リファレンス](docs/CONFIGURATION.md) |
 | コマンドと入力例を調べる | [コマンドリファレンス](docs/COMMANDS.md) |
 | Botを起動・停止する、設定を変更する | [運用手順](docs/OPERATIONS.md) |
@@ -48,9 +49,14 @@ Python 3.11以降の [開発環境](docs/START_HERE.md#2-新しいpcのpython環
 .\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -v
 ```
 
-## 学校サーバーにコードを反映する
+## VS Codeから学校サーバーを更新する
 
-WindowsのVS Codeで「ターミナル」→「タスクの実行」→ **公開: 日誌リマインダーボット（学校サーバー）** を選びます。PCでのテスト後、コードを転送してサーバー側で更新・再起動します。接続設定やPowerShellからの実行方法は [開発ガイド](docs/DEVELOPMENT.md#サーバーへ反映する) にあります。
+WindowsのVS Codeで「ターミナル」→「タスクの実行」を開きます。[接続設定](docs/DEVELOPMENT.md#サーバーへ反映する) は各タスクで共通です。
+
+- **コードの更新**　「公開: 日誌リマインダーボット（学校サーバー）」で、テスト後に1回のSSH接続で更新します。本番の設定と記録は保持されます。
+- **設定の変更**　初回のコード更新後、「取得」で `server.local/current/` に取り込み、編集・保存して「確認」→「反映」の順に進めます。日誌DBは取得専用です。
+
+取得先にはトークンと実名簿が含まれます。操作例・競合時の手順は [PCから設定を変更する](docs/SERVER_SYNC.md) を参照してください。
 
 ## 公開情報について
 

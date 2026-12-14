@@ -36,6 +36,7 @@ Pylanceの指摘は実行時エラーとは限りませんが、無視せず内�
 | `remind_bot/messages.py` | 通知・コマンド・ボタンの表示、日付・見出しなどの共通書式 |
 | `remind_bot/config.py` | TOML・名簿の読み込みと検証 |
 | `remind_bot/calendar.py` | 登校日判定、時間割API・ファイル・上書き |
+| `remind_bot/myid.py` | MyiDログインとセッションキーの共有・更新 |
 | `remind_bot/rotation.py` | 登校日数に基づく担当巡回 |
 | `remind_bot/service.py` | 通知判定・回収・手動通知・照会の調整 |
 | `remind_bot/forecast.py` | 次の担当日の計算 |
@@ -44,6 +45,8 @@ Pylanceの指摘は実行時エラーとは限りませんが、無視せず内�
 | `remind_bot/store.py` | SQLite保存と重複防止 |
 | `remind_bot/__main__.py` | PC・サーバー共通のコマンド入口 |
 | `deployment/layout.py` | 更新・公開するファイルの許可範囲 |
+| `deployment/school.py` | PC側のSSH接続・公開・設定の取得と反映 |
+| `deployment/settings.py` | 設定の検査・競合の検出・日誌DBの取得 |
 | `deployment/apply_update.py` | サーバー更新、既存設定の検証、失敗時の復旧 |
 | `deployment/control.py` | 同梱版プロセスの起動・停止・確認 |
 
@@ -79,9 +82,9 @@ PowerShell から実行する場合は、プロジェクトのルートで次の
 .\deployment\update_school.ps1
 ```
 
-PCのテスト後に転送し、サーバーで停止・バックアップ・検証・テスト・再起動・接続確認を行います。失敗時はコードを復旧します。接続設定を別の非公開ファイルに置く場合は `-ConnectionFile` で指定できます。`-PrepareOnly` は接続設定なしで更新アーカイブだけを作ります。
+PCでテストし、1回のSSH接続で転送と適用を行います。サーバーではハッシュを確認し、変更箇所をバックアップしてから更新します。設定とテストを確認し、稼働中だった場合は再起動してDiscordへの接続を確認します。差分がなければ停止しません。接続設定を別の非公開ファイルに置く場合は `-ConnectionFile` で指定できます。`-PrepareOnly` は接続設定なしで更新アーカイブだけを作ります。
 
-本番設定・トークン・名簿・日程上書き・DB・ログ・個人用接続設定は転送しません。通常更新にはPython本体・ライブラリ・`bot.sh` を含めません。これらを変える場合は [CentOS 7の更新手順](CENTOS7.md#7-運用中の更新) を参照してください。
+コードの公開には、本番設定・名簿・認証情報・日程・記録・接続先を含めません。設定の編集には同じ接続先で [取得・確認・反映のタスク](SERVER_SYNC.md) を使えます。Python本体・ライブラリ・`bot.sh` は [CentOS 7の更新手順](CENTOS7.md#7-運用中の更新) を参照してください。
 
 ## コマンドの実装上の注意
 

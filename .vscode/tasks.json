@@ -17,7 +17,40 @@
         "-File", "${workspaceFolder}/deployment/update_school.ps1"
       ],
       "problemMatcher": [],
-      "detail": "ローカルでテストし、SSHで学校サーバーのBotを更新します。SSHパスワードはターミナルで入力します。"
+      "detail": "テスト後、1回のSSH接続でコードを更新します。本番設定とDBは対象外です。"
+    },
+    {
+      "label": "取得: 学校サーバーの設定とデータ",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
+        "-File", "${workspaceFolder}/deployment/update_school.ps1", "-Action", "pull"
+      ],
+      "problemMatcher": [],
+      "detail": "認証情報・名簿・日程・日誌DBを server.local/current に取得します。前回分は別フォルダに退避します。"
+    },
+    {
+      "label": "確認: PCで編集した設定",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
+        "-File", "${workspaceFolder}/deployment/update_school.ps1", "-Action", "check"
+      ],
+      "problemMatcher": [],
+      "detail": "接続せずに設定・名簿・日程と変更したファイル名を確認します。"
+    },
+    {
+      "label": "反映: PCの設定を学校サーバーへ",
+      "type": "process",
+      "command": "powershell.exe",
+      "args": [
+        "-NoLogo", "-NoProfile", "-ExecutionPolicy", "RemoteSigned",
+        "-File", "${workspaceFolder}/deployment/update_school.ps1", "-Action", "push"
+      ],
+      "problemMatcher": [],
+      "detail": "変更した設定のみバックアップ後に反映し、稼働中のBotを再起動します。日誌DBは送信しません。"
     },
     {
       "label": "日誌リマインダーボット: 更新パッケージの作成",

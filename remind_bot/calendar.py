@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -11,6 +12,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .config import Config, ConfigError, parse_time
+from .myid import MyiDLogin, MyiDLoginError
 from .store import Store
 
 
@@ -26,7 +28,9 @@ class CalendarError(ValueError):
 
 
 class MyiDAuthError(CalendarError):
-    pass
+    def __init__(self, message: str, *, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -105,28 +109,39 @@ class Calendar:
         params.update(startDayTos=target.strftime("%Y/%m/%d"), endDayTos=(end or target).strftime("%Y/%m/%d"))
         return urlunsplit(parsed._replace(query=urlencode(params)))
 
-    def read_file(self, path: Path, target: date, *, optional_day: bool = False) -> dict | None:
+    @staticmethod
+    def load_days(path: Path) -> dict[str, dict]:
         try:
             payload = json.loads(path.read_text(encoding="utf-8-sig"))
             days = payload["days"]
             if not isinstance(days, list) or any(not isinstance(day, dict) or "date" not in day for day in days):
                 raise ValueError
-            dates = [day["date"] for day in days]
-            if len(dates) != len(set(dates)):
+            indexed = {day["date"]: day for day in days}
+            if len(days) != len(indexed):
                 raise ValueError
-            matches = [day for day in days if day["date"] == target.isoformat()]
+            return indexed
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise CalendarError(f"{path.name}: 日程 JSON を読み込めません。") from exc
-        if not matches and not optional_day:
-            raise CalendarError(f"{target}: 日程がありません。休日も明示してください。")
-        return matches[0] if matches else None
 
-    def apply_myid_auth(self, request: Request) -> bool:
-        headers = {header: os.environ.get(name, "").strip() for header, name in MYID_AUTH_ENV.items()}
-        if not any(headers.values()):
+    def read_file(self, path: Path, target: date, *, optional_day: bool = False) -> dict | None:
+        match = self.load_days(path).get(target.isoformat())
+        if match is None and not optional_day:
+            raise CalendarError(f"{target}: 日程がありません。休日も明示してください。")
+        return match
+
+    def apply_myid_auth(self, request: Request, *, automatic: bool = False,
+                        env: Mapping[str, str | None] | None = None) -> bool:
+        values = os.environ if env is None else env
+        headers = {header: (values.get(name) or "").strip() for header, name in MYID_AUTH_ENV.items()}
+        if automatic:
+            headers.pop("MobileSessionKey")
+        elif not any(headers.values()):
             return False
         if not all(headers.values()):
-            raise MyiDAuthError("MyiD の認証には MYID_AUTHORIZATION・MYID_MOBILE_SESSION_KEY・MYID_SECURITY_ID の3項目が必要です。")
+            if not automatic:
+                raise MyiDAuthError("MyiD の認証には MYID_AUTHORIZATION・MYID_MOBILE_SESSION_KEY・MYID_SECURITY_ID の3項目が必要です。")
+            required = "・".join(MYID_AUTH_ENV[name] for name in headers)
+            raise MyiDAuthError(f"MyiD の認証には {required} が必要です。")
         scheme, _, credentials = headers["Authorization"].partition(" ")
         if scheme.lower() != "basic" or not credentials or any(char.isspace() for char in credentials):
             raise MyiDAuthError("MYID_AUTHORIZATION に Basic で始まる Authorization ヘッダーの値を指定してください。")
@@ -142,10 +157,30 @@ class Calendar:
         request = Request(self.request_url(target, end), headers={
             "Accept": "application/json", "User-Agent": "class-diary-remind-bot/0.1",
         })
-        uses_myid_auth = self.config.calendar_source == "myid" and self.apply_myid_auth(request)
+        is_myid = self.config.calendar_source == "myid"
+        login_file = os.environ.get("MYID_LOGIN_FILE", "").strip() if is_myid else ""
+        uses_myid_auth = is_myid and self.apply_myid_auth(request, automatic=bool(login_file))
         token = os.environ.get("TIMETABLE_API_TOKEN", "")
         if token and not uses_myid_auth:
             request.add_header("Authorization", f"Bearer {token}")
+        if login_file:
+            try:
+                root = self.config.path.parent
+                login = MyiDLogin(root / login_file, root / "data/myid-session.sqlite3",
+                                  self.config.calendar_url, self.config.timeout_seconds)
+                key = login.session_key()
+                request.add_unredirected_header("MobileSessionKey", key)
+                try:
+                    return self.fetch_json(request, target)
+                except MyiDAuthError as exc:
+                    if exc.status != 401:
+                        raise
+                request.add_unredirected_header("MobileSessionKey", login.session_key(rejected=key))
+            except MyiDLoginError as exc:
+                raise MyiDAuthError(f"{target}: {exc}") from None
+        return self.fetch_json(request, target)
+
+    def fetch_json(self, request: Request, target: date) -> dict:
         try:
             with urlopen(request, timeout=self.config.timeout_seconds) as response:
                 # 誤った接続先から巨大な応答を読み込まない。
@@ -157,9 +192,11 @@ class Calendar:
         except CalendarError:
             raise
         except HTTPError as exc:
+            exc.close()
             if self.config.calendar_source == "myid" and exc.code in (401, 403):
                 raise MyiDAuthError(
-                    f"{target}: MyiD API の認証またはアクセス権限を確認してください（HTTP {exc.code}）。"
+                    f"{target}: MyiD API の認証またはアクセス権限を確認してください（HTTP {exc.code}）。",
+                    status=exc.code,
                 ) from None
             raise CalendarError(f"{target}: 時間割 API が HTTP {exc.code} を返しました。") from None
         except (URLError, TimeoutError, OSError, ValueError):

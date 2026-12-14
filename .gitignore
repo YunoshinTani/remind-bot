@@ -1,5 +1,6 @@
 .venv/
 .cache/
+server.local/
 .env
 .env.*
 !.env.example

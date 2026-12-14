@@ -71,7 +71,10 @@ PowerShellから実行する場合は、プロジェクトのルートで次の�
 | コマンド | 用途 |
 | --- | --- |
 | `.\deployment\update_school.ps1` | `deployment/connection.local.json` に従って学校サーバーを更新 |
+| `.\deployment\update_school.ps1 -Action pull` | **取得**。設定・認証情報・名簿・日程・日誌DBを `server.local/current/` に取り込む |
+| `.\deployment\update_school.ps1 -Action check` | **確認**。PCで編集した設定を検査し、変更したファイル名を表示。SSH・外部APIへの接続なし |
+| `.\deployment\update_school.ps1 -Action push` | **反映**。取得後の競合を確認し、変更した設定を反映。日誌DBは転送しない |
 | `.\deployment\update_school.ps1 -PrepareOnly` | 接続設定なしで更新アーカイブとSHA-256を作成 |
 | `.\deployment\update_school.ps1 -ConnectionFile 'C:\private\bot-connection.json'` | 別の非公開の接続設定ファイルを使って更新。パスは架空の例 |
 
-接続設定の用意とサーバー側の適用手順は [開発ガイド](DEVELOPMENT.md#サーバーへ反映する) にあります。公開ソースZIPの作成は [公開手順](PUBLICATION.md#公開用zipを作る) を参照してください。
+初回の設定同期に先立ってコードを公開します。[接続設定](DEVELOPMENT.md#サーバーへ反映する) と [取得から反映までの手順](SERVER_SYNC.md) を確認してください。公開ソースZIPの作成は [公開手順](PUBLICATION.md#公開用zipを作る) にあります。

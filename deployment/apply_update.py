@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
@@ -109,42 +110,64 @@ def validate_server_config(root: Path):
     print(f"CONFIG OK: server settings / start_date={config.start_date}, first_pair={config.first_pair}", flush=True)
 
 
-def apply_update(root: Path, payload: Path) -> Path:
-    plan = validate_update(root, payload)
+@contextmanager
+def update_lock(root: Path):
+    if sys.platform == "win32":
+        raise RuntimeError("更新の適用は学校サーバーのLinuxで実行してください。")
+    if root != (Path.home() / "remind-bot-centos7").resolve() or not (root / "bot.sh").is_file():
+        raise ValueError("更新先は自分のホーム内の既存Botに限定しています。")
+    os.umask(0o077)
+    import fcntl
+    with (root / "data/update.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def install(root: Path, payload: Path, plan: UpdatePlan, *, settings: bool = False) -> Path:
+    """検証済みの変更だけを適用し、失敗時はファイルと稼働状態を戻す。"""
     paths = plan.files + plan.remove
     status = run_bot(root, "status")
     if status not in {0, 1}:
         raise RuntimeError("起動状態を確認できないため更新を中止しました。")
     was_running = status == 0
+    prefix = "settings-" if settings else "update-"
+    backup = root / "backups" / (prefix + datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:8])
+    backup.mkdir(mode=0o700, parents=True)
+    originals: dict[str, Path | None] = {}
+    for relative in paths:
+        target = root / relative
+        if target.exists():
+            saved = backup / relative
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(target, saved)
+            saved.chmod(0o600)
+            originals[relative] = saved
+        else:
+            originals[relative] = None
+    print(f"Backup: {backup}", flush=True)
     if was_running:
         run_bot(root, "stop", check=True)
-    backup = root / "backups" / ("update-" + datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid4().hex[:8])
-    originals: dict[str, Path | None] = {}
     try:
-        for relative in paths:
-            target = root / relative
-            if target.exists():
-                saved = backup / relative
-                saved.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(target, saved)
-                originals[relative] = saved
-            else:
-                originals[relative] = None
         for relative in plan.files:
             replace_file(payload / relative, root / relative)
         for relative in plan.remove:
             (root / relative).unlink(missing_ok=True)
-        validate_server_config(root)
-        run_bot(root, "unit-tests", check=True)
-        log = root / "data/bot.log"
-        offset = log.stat().st_size if log.exists() else 0
-        run_bot(root, "start", check=True)
-        wait_for_connection(root, offset)
-        run_bot(root, "status", check=True)
+        if not settings:
+            validate_server_config(root)
+            run_bot(root, "unit-tests", check=True)
+        if was_running:
+            log = root / "data/bot.log"
+            offset = log.stat().st_size if log.exists() else 0
+            run_bot(root, "start", check=True)
+            wait_for_connection(root, offset)
+            run_bot(root, "status", check=True)
+        else:
+            print("Bot remains stopped.", flush=True)
     except Exception:
-        print("Update failed; restoring previous program files.", flush=True)
+        print("Update failed; restoring previous files.", flush=True)
         # 停止を確認できない場合は、稼働中のファイルをさらに書き換えない。
-        run_bot(root, "stop", check=True)
+        if was_running:
+            run_bot(root, "stop", check=True)
         for relative, saved in originals.items():
             if saved is None:
                 (root / relative).unlink(missing_ok=True)
@@ -153,26 +176,30 @@ def apply_update(root: Path, payload: Path) -> Path:
         if was_running:
             run_bot(root, "start", check=True)
         raise
-    print(f"Program backup: {backup}", flush=True)
+    return backup
+
+
+def apply_update(root: Path, payload: Path) -> Path | None:
+    plan = validate_update(root, payload)
+    changed = tuple(name for name in plan.files if not (root / name).is_file()
+                    or (root / name).read_bytes() != (payload / name).read_bytes())
+    retired = tuple(name for name in plan.remove if (root / name).exists())
+    if not changed and not retired:
+        print("UPDATE OK: no changes.")
+        return None
+    backup = install(root, payload, UpdatePlan(changed, retired))
     print("UPDATE OK", flush=True)
     return backup
 
 
 def main():
-    if sys.platform == "win32":
-        raise RuntimeError("更新の適用は学校サーバーのLinuxで実行してください。")
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
     args = parser.parse_args()
     root = args.root.resolve()
-    if root != (Path.home() / "remind-bot-centos7").resolve() or not (root / "bot.sh").is_file():
-        raise ValueError("更新先は自分のホーム内の既存Botに限定しています。")
     payload = Path(__file__).resolve().parents[1]
     payload.relative_to(root / "updates")
-    os.umask(0o077)
-    import fcntl
-    with (root / "data/update.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with update_lock(root):
         apply_update(root, payload)
 
 

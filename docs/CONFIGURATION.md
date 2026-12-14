@@ -19,7 +19,7 @@
 | `[storage]` | データベースの保存先 |
 | `roster.csv` | 出席番号、氏名、DiscordユーザーID、在籍状態、Discord上の名前 |
 
-設定内の相対パスは、**`config.toml` が置かれたフォルダ**を基準に解決します。`config.toml`・名簿・`.env`・日程上書きJSONは、学校サーバー側の最新ファイルを編集します。通常のコード更新ではこれらを転送・上書きしません。PCには本番ファイルを置かず、仮データの `examples/config.demo.toml` で表示を確認します。
+設定内の相対パスは、**`config.toml` が置かれたフォルダ**を基準に解決します。本番設定はSSHで直接編集するか、[VS Codeの設定タスク](SERVER_SYNC.md) で取得した `server.local/current/` を編集して反映します。通常のコード更新では本番設定を上書きしません。表示だけを試すときは、仮データの `examples/config.demo.toml` を使えます。
 
 `start_date` 以降で最初の登校日を、`first_pair` に指定した組が担当します。組番号は対象外の人を除く前の番号です。1は出席番号1・2番、2は3・4番です。一人が `active=false` の組は、もう一人だけで担当します。全員が対象外の組は巡回から外れます。[名簿CSVの例](../examples/roster.example.csv)
 
@@ -142,6 +142,41 @@ MYID_SECURITY_ID="<securityidの値>"
 ```
 
 この認証方式では `TIMETABLE_API_TOKEN` は空欄で構いません。両方を設定した場合は、MyiDのセッション認証が優先されます。3項目は上のHTTPS時間割エンドポイントに送信します。セッションが失効した場合は有効な値に更新します。設定後は `./bot.sh doctor` で日程取得を確認してからBotを再起動します。[認証エラー時の手順](OPERATIONS.md#myid-apiの認証エラーが続く場合)
+
+#### セッションキーを自動取得する場合
+
+Botで利用を許可されているMyiDのログイン資格情報を持っている場合は、運用サーバーの `.env` に `MYID_LOGIN_FILE="myid-login.local.json"` を追加します。`MYID_AUTHORIZATION` と `MYID_SECURITY_ID` には引き続き時間割GETのヘッダー値を設定します。自動取得では `MYID_MOBILE_SESSION_KEY` は空欄で構いません。
+
+`config.toml` と同じフォルダに `myid-login.local.json` を作成します。次の値は記入例です。`clientType` は正常に成功したログインのURLクエリの値、`headers` はそのログインPOSTのヘッダー値、`body` はそのリクエストのJSON本文です。`systemCd` など、ログイン側の値が時間割URLと異なる項目もログイン本文の値を使用します。
+
+```json
+{
+  "clientType": "ログインのclientTypeの値",
+  "headers": {
+    "authorization": "Basic ログイン用AuthorizationのBase64部分",
+    "securityid": "ログイン用securityidの値",
+    "x-requested-by": "ログイン用x-requested-byの値"
+  },
+  "body": {
+    "id": "ログインのid",
+    "password": "ログインのpassword欄の値",
+    "isMobile": true,
+    "organizationCd": "所属コード",
+    "systemCd": "",
+    "tenantCd": "テナントコード",
+    "tenantId": "テナントID",
+    "processMode": 0,
+    "memberCd": "会員コード",
+    "memberId": "会員ID"
+  }
+}
+```
+
+`myid-login.local.json` と `.env` は `chmod 600` で保護します。MyiDを初めて利用する際にログインし、レスポンスの `MobileSessionKey` を `data/myid-session.sqlite3` に保存します。Botと `doctor` は同じキーを再利用します。時間割GETがHTTP 401を返した場合はキーを更新してGETを1回再試行します。ログイン試行は同じ設定で5分間に1回までです。
+
+設定後は `./bot.sh doctor` で確認し、Botを再起動します。`doctor` は対象日の日程上書きを優先します。日程上書きを使っている場合は、再起動後に `dailyPlan` を上書きしていない日を `/schedule` で照会すると、MyiDへの接続を確認できます。
+
+ログイン設定ファイルとセッション用DBには認証情報が含まれます。PCからは [自動ログインの設定手順](SERVER_SYNC.md#myidの自動ログインを有効にする) でログイン設定だけを更新できます。セッション用DBはサーバーで管理します。SMS認証や認証コードの再発行が必要になった場合は、学校の案内に従ってください。手動方式に戻す場合は、`MYID_LOGIN_FILE` を空欄にし、有効な `MYID_MOBILE_SESSION_KEY` を設定します。
 
 応答の `dailyPlan` に対象日で `isCanceled` が `false` の授業が1件以上あれば登校日とします。`dailyPlan` が空、または対象日の全授業が休講であれば、当番の巡回を進めない日として扱います。授業がない学校行事は `overrides_file` で登校日にできます。[MyiDの応答例](../examples/myid-response.example.json)
 

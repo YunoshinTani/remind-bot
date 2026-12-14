@@ -30,6 +30,7 @@
     "*.egg-info": true
   },
   "files.watcherExclude": {
+    "server.local/**": true,
     ".venv/**": true,
     ".cache/**": true,
     "backups/**": true,
@@ -39,6 +40,7 @@
     "**/__pycache__/**": true
   },
   "search.exclude": {
+    "server.local/**": true,
     ".vscode/**": true,
     "*.code-workspace": true,
     ".editorconfig": true,

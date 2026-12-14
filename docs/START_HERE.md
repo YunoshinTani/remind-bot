@@ -39,4 +39,4 @@ CentOS 7向けの同梱環境を使う場合は [初回展開](CENTOS7.md#3-運�
 
 運用サーバーで `./bot.sh start`、`./bot.sh status` とログを確認します。サーバーが常時稼働していれば、PCを起動し続ける必要はありません。
 
-コードはPCで編集・検査し、VS Codeの公開タスクまたは `deployment/update_school.ps1` で反映します。操作例は [コマンドリファレンス](COMMANDS.md)、日々の操作や設定変更は [運用手順](OPERATIONS.md)、公開用ZIPの作成は [公開手順](PUBLICATION.md) にあります。
+コードはPCで編集・検査し、VS Codeの公開タスクまたは `deployment/update_school.ps1` で反映します。初回構築後は [PCから本番設定を変更](SERVER_SYNC.md) できます。操作例は [コマンドリファレンス](COMMANDS.md)、日々の操作は [運用手順](OPERATIONS.md)、公開用ZIPの作成は [公開手順](PUBLICATION.md) にあります。
