@@ -20,12 +20,13 @@ from dotenv.parser import parse_stream
 from deployment.apply_update import UpdatePlan, install, update_lock
 from remind_bot.calendar import Calendar, MyiDAuthError
 from remind_bot.config import load_config
-from remind_bot.myid import MyiDLogin, MyiDLoginError
+from remind_bot.myid import MyiDLoginError, login_settings
 from remind_bot.schedule import parse_lessons
 from remind_bot.store import Store
 
 
-FILES = ("config.toml", "roster.csv", ".env", "calendar.json", "calendar-overrides.json", "myid-login.local.json")
+LEGACY_LOGIN = "myid-login.local.json"
+FILES = ("config.toml", "roster.csv", ".env", "calendar.json", "calendar-overrides.json", LEGACY_LOGIN)
 Files = dict[str, bytes]
 
 
@@ -76,10 +77,11 @@ def database_name(files: Files) -> str:
         raise SyncError("config.toml の形式とファイル指定を確認してください。") from None
 
 
-def validate(root: Path) -> None:
-    """ネットワーク接続や本番DBの初期化をせずに、反映する組み合わせを検査する。"""
+def validate(root: Path) -> bool:
+    """オフラインで設定を検査し、旧ログインJSONを同じ内容の新設定に移行できるか返す。"""
     files = read_files(root)
     database_name(files)
+    equivalent = False
     label = "config.toml / roster.csv"
     try:
         config = load_config(root / "config.toml", live=True)
@@ -93,12 +95,13 @@ def validate(root: Path) -> None:
         with closing(Store(":memory:")) as store:
             calendar = Calendar(config, store)
             if config.calendar_source == "myid":
-                login = (env.get("MYID_LOGIN_FILE") or "").strip()
-                if login and login != "myid-login.local.json":
+                legacy = (env.get("MYID_LOGIN_FILE") or "").strip()
+                if legacy and legacy != LEGACY_LOGIN:
                     raise SyncError("PC同期では MYID_LOGIN_FILE に myid-login.local.json を指定してください。")
-                calendar.apply_myid_auth(Request(config.calendar_url), automatic=bool(login), env=env)
-                if login:
-                    MyiDLogin(root / login, root / "data/myid-session.sqlite3", config.calendar_url, config.timeout_seconds)
+                _, login = calendar.prepare_myid(Request(config.calendar_url), env)
+                if login and not legacy and LEGACY_LOGIN in files:
+                    label = LEGACY_LOGIN
+                    equivalent = json.loads(files[LEGACY_LOGIN]) == login_settings(env, config.calendar_url)
             paths = {root / name for name in ("calendar.json", "calendar-overrides.json") if name in files}
             if config.overrides_file:
                 paths.add(config.overrides_file)
@@ -117,6 +120,7 @@ def validate(root: Path) -> None:
         raise
     except Exception:
         raise SyncError(f"{label} の形式・設定値を確認してください。") from None
+    return equivalent
 
 
 def export_snapshot(root: Path) -> bytes:
@@ -138,7 +142,7 @@ def export_snapshot(root: Path) -> bytes:
     return json.dumps(result).encode("ascii")
 
 
-def apply_settings(root: Path, request: bytes) -> None:
+def apply_settings(root: Path, request: bytes, *, migrate_myid: bool = False) -> None:
     packet = json.loads(request)
     changes = decode(packet["files"])
     original = read_files(root)
@@ -147,6 +151,9 @@ def apply_settings(root: Path, request: bytes) -> None:
     merged = original | changes
     if database_name(merged) != database_name(original):
         raise SyncError("日誌DBの切り替えは同期対象外です。")
+    if migrate_myid and (LEGACY_LOGIN not in original or LEGACY_LOGIN in changes
+                         or merged[".env"] == original[".env"]):
+        raise SyncError("旧ログインJSONの移行には .env の変更が必要です。")
     if not changes or merged == original:
         print("SETTINGS OK: no changes.")
         return
@@ -154,10 +161,13 @@ def apply_settings(root: Path, request: bytes) -> None:
         stage = Path(tmp)
         for name, content in merged.items():
             (stage / name).write_bytes(content)
-        validate(stage)
+        equivalent = validate(stage)
+        if migrate_myid and not equivalent:
+            raise SyncError("旧ログインJSONと新しい設定が一致しないため、移行を中止しました。")
         if read_files(root) != original:
             raise SyncError("検証中にサーバーの設定が変わりました。再取得してください。")
-        install(root, stage, UpdatePlan(tuple(changes), ()), settings=True)
+        remove = (LEGACY_LOGIN,) if migrate_myid else ()
+        install(root, stage, UpdatePlan(tuple(changes), remove), settings=True)
     print("SETTINGS OK")
 
 
@@ -166,8 +176,8 @@ def main():
     with update_lock(root):
         if sys.argv[1:] == ["pull"]:
             sys.stdout.buffer.write(export_snapshot(root))
-        elif sys.argv[1:] == ["push"]:
-            apply_settings(root, sys.stdin.buffer.read())
+        elif sys.argv[1:] in (["push"], ["push", "--migrate-myid"]):
+            apply_settings(root, sys.stdin.buffer.read(), migrate_myid="--migrate-myid" in sys.argv)
         else:
             raise SyncError("pull または push を指定してください。")
 

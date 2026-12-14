@@ -1,6 +1,7 @@
 """MyiD のログインと、プロセス間で共有するセッションキー。"""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import closing
 import hashlib
 import json
@@ -9,7 +10,7 @@ import sqlite3
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -28,11 +29,51 @@ CONTEXT_FIELDS = ("organizationCd", "tenantCd", "tenantId", "processMode", "memb
 LOGIN_HEADERS = ("authorization", "securityid", "x-requested-by")
 
 
+def login_settings(env: Mapping[str, str | None], timetable_url: str) -> dict | None:
+    """IDとパスワードがある場合だけ時間割URLからモバイルログインの設定を組み立てる。"""
+    user = env.get("MYID_LOGIN_ID") or ""
+    password = env.get("MYID_LOGIN_PASSWORD") or ""
+    if not user and not password:
+        return None
+    if not user.strip() or not password.strip():
+        raise MyiDLoginError("MYID_LOGIN_ID と MYID_LOGIN_PASSWORD は両方指定してください。")
+    if (env.get("MYID_LOGIN_FILE") or "").strip():
+        raise MyiDLoginError("IDとパスワードで自動取得する場合は MYID_LOGIN_FILE を削除してください。")
+    query = parse_qs(urlsplit(timetable_url).query, keep_blank_values=True)
+    for name in CONTEXT_FIELDS:
+        values = query.get(name, [])
+        if len(values) != 1 or not values[0].strip():
+            raise MyiDLoginError(f"時間割 URL に {name} を1つ指定してください。")
+    mode = query["processMode"][0]
+    if not mode.isascii() or not mode.isdecimal() or len(mode) > 10:
+        raise MyiDLoginError("時間割 URL の processMode は整数を指定してください。")
+    # ログインでは systemCd は空文字。時間割GETの値は使わない。
+    return {
+        "clientType": "mobile-myid",
+        "headers": {
+            "authorization": (env.get("MYID_AUTHORIZATION") or "").strip(),
+            "securityid": (env.get("MYID_SECURITY_ID") or "").strip(),
+            "x-requested-by": "true",
+        },
+        "body": {
+            "id": user, "password": password, "isMobile": True,
+            "organizationCd": query["organizationCd"][0], "systemCd": "",
+            "tenantCd": query["tenantCd"][0], "tenantId": query["tenantId"][0],
+            "processMode": int(mode), "memberCd": query["memberCd"][0], "memberId": query["memberId"][0],
+        },
+    }
+
+
 class MyiDLogin:
-    def __init__(self, path: Path, cache_path: Path, timetable_url: str, timeout: int):
+    def __init__(self, source: Path | dict, cache_path: Path, timetable_url: str, timeout: int):
         try:
-            raw = path.read_text(encoding="utf-8-sig")
-            settings = json.loads(raw)
+            if isinstance(source, Path):
+                raw = source.read_text(encoding="utf-8-sig")
+                settings = json.loads(raw)
+            else:
+                settings = source
+                # 従来の標準JSONと同じ表現を使い、移行時に既存セッションを再利用する。
+                raw = json.dumps(settings, ensure_ascii=False, indent=2) + "\n"
             client_type, headers, body = (settings[key] for key in ("clientType", "headers", "body"))
             if not isinstance(client_type, str) or not client_type.strip():
                 raise ValueError
@@ -51,10 +92,10 @@ class MyiDLogin:
             if not body["id"].strip() or not body["password"].strip():
                 raise ValueError
         except (OSError, ValueError, TypeError, KeyError):
-            raise MyiDLoginError("MyiD のログイン設定ファイルを読み込めません。設定の形式を確認してください。") from None
+            raise MyiDLoginError("MyiD のログイン設定を読み込めません。設定の形式を確認してください。") from None
 
-        timetable_query = dict(parse_qsl(urlsplit(timetable_url).query, keep_blank_values=True))
-        if any(str(body[name]) != timetable_query.get(name) for name in CONTEXT_FIELDS):
+        timetable_query = parse_qs(urlsplit(timetable_url).query, keep_blank_values=True)
+        if any([str(body[name])] != timetable_query.get(name) for name in CONTEXT_FIELDS):
             raise MyiDLoginError("MyiD のログイン設定と時間割 URL の利用者・所属情報が一致しません。")
 
         self.url = "https://myid-app.net/app/login?" + urlencode({"clientType": client_type})

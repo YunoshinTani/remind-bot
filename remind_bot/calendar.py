@@ -12,7 +12,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .config import Config, ConfigError, parse_time
-from .myid import MyiDLogin, MyiDLoginError
+from .myid import MyiDLogin, MyiDLoginError, login_settings
 from .store import Store
 
 
@@ -129,16 +129,20 @@ class Calendar:
             raise CalendarError(f"{target}: 日程がありません。休日も明示してください。")
         return match
 
-    def apply_myid_auth(self, request: Request, *, automatic: bool = False,
-                        env: Mapping[str, str | None] | None = None) -> bool:
-        values = os.environ if env is None else env
+    def prepare_myid(self, request: Request, values: Mapping[str, str | None]) -> tuple[bool, MyiDLogin | None]:
+        """実行時と設定確認で、同じ認証設定と送信先の検査を行う。通信はしない。"""
+        root = self.config.path.parent
+        source: Path | dict | None = login_settings(values, self.config.calendar_url)
+        legacy = (values.get("MYID_LOGIN_FILE") or "").strip()
+        if legacy:
+            source = root / legacy
         headers = {header: (values.get(name) or "").strip() for header, name in MYID_AUTH_ENV.items()}
-        if automatic:
+        if source is not None:
             headers.pop("MobileSessionKey")
         elif not any(headers.values()):
-            return False
+            return False, None
         if not all(headers.values()):
-            if not automatic:
+            if source is None:
                 raise MyiDAuthError("MyiD の認証には MYID_AUTHORIZATION・MYID_MOBILE_SESSION_KEY・MYID_SECURITY_ID の3項目が必要です。")
             required = "・".join(MYID_AUTH_ENV[name] for name in headers)
             raise MyiDAuthError(f"MyiD の認証には {required} が必要です。")
@@ -151,23 +155,22 @@ class Calendar:
             raise MyiDAuthError("MyiD の認証を使う場合は calendar.url に MyiD の HTTPS 時間割 URL を設定してください。")
         for name, value in headers.items():
             request.add_unredirected_header(name, value)
-        return True
+        if source is None:
+            return True, None
+        return True, MyiDLogin(source, root / "data/myid-session.sqlite3",
+                              self.config.calendar_url, self.config.timeout_seconds)
 
     def request_json(self, target: date, end: date | None = None) -> dict:
         request = Request(self.request_url(target, end), headers={
             "Accept": "application/json", "User-Agent": "class-diary-remind-bot/0.1",
         })
         is_myid = self.config.calendar_source == "myid"
-        login_file = os.environ.get("MYID_LOGIN_FILE", "").strip() if is_myid else ""
-        uses_myid_auth = is_myid and self.apply_myid_auth(request, automatic=bool(login_file))
-        token = os.environ.get("TIMETABLE_API_TOKEN", "")
-        if token and not uses_myid_auth:
-            request.add_header("Authorization", f"Bearer {token}")
-        if login_file:
-            try:
-                root = self.config.path.parent
-                login = MyiDLogin(root / login_file, root / "data/myid-session.sqlite3",
-                                  self.config.calendar_url, self.config.timeout_seconds)
+        try:
+            uses_myid_auth, login = self.prepare_myid(request, os.environ) if is_myid else (False, None)
+            token = os.environ.get("TIMETABLE_API_TOKEN", "")
+            if token and not uses_myid_auth:
+                request.add_header("Authorization", f"Bearer {token}")
+            if login is not None:
                 key = login.session_key()
                 request.add_unredirected_header("MobileSessionKey", key)
                 try:
@@ -176,8 +179,8 @@ class Calendar:
                     if exc.status != 401:
                         raise
                 request.add_unredirected_header("MobileSessionKey", login.session_key(rejected=key))
-            except MyiDLoginError as exc:
-                raise MyiDAuthError(f"{target}: {exc}") from None
+        except MyiDLoginError as exc:
+            raise MyiDAuthError(f"{target}: {exc}") from None
         return self.fetch_json(request, target)
 
     def fetch_json(self, request: Request, target: date) -> dict:

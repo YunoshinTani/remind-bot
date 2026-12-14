@@ -62,8 +62,7 @@ PCの表示確認は `examples/config.demo.toml` を指定します。相対パ�
 ├─ vendor/              Linux用ライブラリ
 ├─ config.toml          本番設定（非公開）
 ├─ roster.csv           実名・Discord ID・在籍状態（非公開）
-├─ .env                 Botトークン（非公開）
-├─ myid-login.local.json MyiD自動ログイン設定（使用時・非公開）
+├─ .env                 Botトークン・MyiDログイン設定（非公開）
 ├─ calendar-overrides.json 日程の上書き（使用時・非公開）
 ├─ data/                DB・ログ・PIDなど（非公開）
 ├─ updates/             受け取った更新アーカイブの展開先

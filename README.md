@@ -23,6 +23,8 @@
 
 手入力の行事・休校は日付ごとに上書きできます。方式ごとのTOML、JSON、認証の例は [データソースの設定](docs/CONFIGURATION.md#時間割の形式) にあります。
 
+MyiDの自動ログインには `.env` の認証情報と `config.toml` の時間割URLを使います。[自動取得の設定例](docs/CONFIGURATION.md#セッションキーを自動取得する場合) · [旧ログインJSONからの移行](docs/SERVER_SYNC.md#旧ログインjsonから移行する)
+
 ## セットアップと運用
 
 本番設定は運用サーバーの `config.toml`、名簿は `roster.csv`、認証情報は `.env` で管理します。当番・回収・通知の記録はSQLiteに保存します。開発用PCでは `examples/` の架空データを使えます。

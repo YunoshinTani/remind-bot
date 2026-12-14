@@ -120,63 +120,40 @@ MyiDの時間割GET URLを `url` に設定します。次の `?memberId=example`
 ```toml
 [calendar]
 source = "myid"
-url = "https://myid-app.net/app/mobile_myid/v3/study-plan/get-class-plan-daily-list?memberId=example"
+url = "https://myid-app.net/app/mobile_myid/v3/study-plan/get-class-plan-daily-list?memberId=example&organizationCd=sample&systemCd=2&tenantCd=sample&tenantId=sample&processMode=0&memberCd=example-code"
 ```
 
 URL全体をダブルクォートで囲みます。`https://` の後に続くパスの区切りは `/` です。Botはリクエストごとに `startDayTos` と `endDayTos` を対象の日付または期間に書き換えます。形式は `YYYY/MM/DD` です。ほかのクエリ項目はその設定値を使います。`/next` の計算では最大28日分ずつ取得します。
 
-MyiDの時間割リクエストがセッション認証を使う場合は、運用サーバーの `.env` に次の3項目を設定します。
+#### セッションキーを自動取得する場合
 
-| 環境変数 | リクエストヘッダーの値 |
-| --- | --- |
-| `MYID_AUTHORIZATION` | `Authorization` の値全体。先頭の `Basic ` も含める |
-| `MYID_MOBILE_SESSION_KEY` | `mobilesessionkey` の値 |
-| `MYID_SECURITY_ID` | `securityid` の値 |
-
-`.env` の記入例です。プレースホルダーを対応する値に置き換えます。
+MyiDのログインと時間割取得で同じ認証ヘッダーを使う場合、`.env` と `config.toml` だけで設定できます。以下は `.env` の記入例です。既存の `DISCORD_TOKEN` はそのまま残します。
 
 ```dotenv
 MYID_AUTHORIZATION="Basic <AuthorizationのBase64部分>"
-MYID_MOBILE_SESSION_KEY="<mobilesessionkeyの値>"
 MYID_SECURITY_ID="<securityidの値>"
+MYID_LOGIN_ID="<ログイン時のid>"
+MYID_LOGIN_PASSWORD="<ログイン時のpassword>"
 ```
 
-この認証方式では `TIMETABLE_API_TOKEN` は空欄で構いません。両方を設定した場合は、MyiDのセッション認証が優先されます。3項目は上のHTTPS時間割エンドポイントに送信します。セッションが失効した場合は有効な値に更新します。設定後は `./bot.sh doctor` で日程取得を確認してからBotを再起動します。[認証エラー時の手順](OPERATIONS.md#myid-apiの認証エラーが続く場合)
+- `MYID_AUTHORIZATION` と `MYID_SECURITY_ID` は、ログインPOSTと時間割GETで共通のヘッダーです。`Basic ` の後のスペースも必要です。
+- IDとパスワードは、利用が許可されているMyiDログインのリクエスト本文にある `id` と `password` を使います。`memberId` や `memberCd` は別の値です。旧JSONがある場合は [移行手順](SERVER_SYNC.md#旧ログインjsonから移行する) に従ってください。
+- 時間割URLに `organizationCd`、`tenantCd`、`tenantId`、`processMode`、`memberCd`、`memberId` をそれぞれ1つずつ含めます。ログイン用の `systemCd` は空文字、`processMode` は整数です。時間割URLの `systemCd` は変更しません。
+- 自動取得時は `MYID_LOGIN_FILE` を削除し、`MYID_MOBILE_SESSION_KEY` と `TIMETABLE_API_TOKEN` は省略できます。旧JSONを使う場合はID・パスワードの2項目を空欄にします。
 
-#### セッションキーを自動取得する場合
+初回の時間割取得時にログインし、応答の `MobileSessionKey` を `data/myid-session.sqlite3` に保存します。Botと `doctor` はキーを共有します。時間割GETがHTTP 401を返したときはキーを更新して1回再試行します。ログイン試行は同じ設定で5分間に1回までです。
 
-Botで利用を許可されているMyiDのログイン資格情報を持っている場合は、運用サーバーの `.env` に `MYID_LOGIN_FILE="myid-login.local.json"` を追加します。`MYID_AUTHORIZATION` と `MYID_SECURITY_ID` には引き続き時間割GETのヘッダー値を設定します。自動取得では `MYID_MOBILE_SESSION_KEY` は空欄で構いません。
+サーバーでは `.env` を `chmod 600 .env` で保護します。設定の反映後に `./bot.sh doctor` で確認します。日程上書きがある場合は、`dailyPlan` を上書きしていない日をDiscordの `/schedule` で照会してください。セッションが有効な間は、新規ログインを行わずに時間割を取得します。[認証エラー時の手順](OPERATIONS.md#myid-apiの認証エラーが続く場合)
 
-`config.toml` と同じフォルダに `myid-login.local.json` を作成します。次の値は記入例です。`clientType` は正常に成功したログインのURLクエリの値、`headers` はそのログインPOSTのヘッダー値、`body` はそのリクエストのJSON本文です。`systemCd` など、ログイン側の値が時間割URLと異なる項目もログイン本文の値を使用します。
+#### セッションキーを手動で設定する場合
 
-```json
-{
-  "clientType": "ログインのclientTypeの値",
-  "headers": {
-    "authorization": "Basic ログイン用AuthorizationのBase64部分",
-    "securityid": "ログイン用securityidの値",
-    "x-requested-by": "ログイン用x-requested-byの値"
-  },
-  "body": {
-    "id": "ログインのid",
-    "password": "ログインのpassword欄の値",
-    "isMobile": true,
-    "organizationCd": "所属コード",
-    "systemCd": "",
-    "tenantCd": "テナントコード",
-    "tenantId": "テナントID",
-    "processMode": 0,
-    "memberCd": "会員コード",
-    "memberId": "会員ID"
-  }
-}
+`.env` から `MYID_LOGIN_ID`、`MYID_LOGIN_PASSWORD`、`MYID_LOGIN_FILE` を削除するか空欄にして、次の3項目を設定します。セッションが失効したら有効な値に更新してください。
+
+```dotenv
+MYID_AUTHORIZATION="Basic <AuthorizationのBase64部分>"
+MYID_SECURITY_ID="<securityidの値>"
+MYID_MOBILE_SESSION_KEY="<mobilesessionkeyの値>"
 ```
-
-`myid-login.local.json` と `.env` は `chmod 600` で保護します。MyiDを初めて利用する際にログインし、レスポンスの `MobileSessionKey` を `data/myid-session.sqlite3` に保存します。Botと `doctor` は同じキーを再利用します。時間割GETがHTTP 401を返した場合はキーを更新してGETを1回再試行します。ログイン試行は同じ設定で5分間に1回までです。
-
-設定後は `./bot.sh doctor` で確認し、Botを再起動します。`doctor` は対象日の日程上書きを優先します。日程上書きを使っている場合は、再起動後に `dailyPlan` を上書きしていない日を `/schedule` で照会すると、MyiDへの接続を確認できます。
-
-ログイン設定ファイルとセッション用DBには認証情報が含まれます。PCからは [自動ログインの設定手順](SERVER_SYNC.md#myidの自動ログインを有効にする) でログイン設定だけを更新できます。セッション用DBはサーバーで管理します。SMS認証や認証コードの再発行が必要になった場合は、学校の案内に従ってください。手動方式に戻す場合は、`MYID_LOGIN_FILE` を空欄にし、有効な `MYID_MOBILE_SESSION_KEY` を設定します。
 
 応答の `dailyPlan` に対象日で `isCanceled` が `false` の授業が1件以上あれば登校日とします。`dailyPlan` が空、または対象日の全授業が休講であれば、当番の巡回を進めない日として扱います。授業がない学校行事は `overrides_file` で登校日にできます。[MyiDの応答例](../examples/myid-response.example.json)
 

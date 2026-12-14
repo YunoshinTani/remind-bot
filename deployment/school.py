@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from deployment.build_update import build, check_tests
-from deployment.settings import Files, SyncError, database_name, decode, encode, hashes, read_files, validate
+from deployment.settings import LEGACY_LOGIN, Files, SyncError, database_name, decode, encode, hashes, read_files, validate
 
 
 def connection(path: Path) -> tuple[str, str]:
@@ -120,14 +120,23 @@ def sync(folder: Path, server: tuple[str, str], action: str):
         raise SyncError("日誌DBの切り替えは同期対象外です。")
     if base.keys() - files.keys():
         raise SyncError("取得したファイルがありません。削除は反映できません。無効にする場合は設定を変更してください。")
-    validate(folder)
+    equivalent = validate(folder)
     if read_files(folder) != files:
         raise SyncError("検査中にファイルが変わりました。もう一度実行してください。")
     changes = {name: files[name] for name, digest in hashes(files).items() if digest != base.get(name)}
     print("設定チェック OK。変更対象 " + (", ".join(changes) or "なし"), flush=True)
+    migrate = equivalent and ".env" in changes and LEGACY_LOGIN not in changes
+    if migrate:
+        print("MyiD の旧JSONはサーバーでバックアップし、反映成功後にPCの current からも取り除きます。", flush=True)
     if action == "push" and changes:
         request = json.dumps({"base": base, "files": encode(changes)}).encode("ascii")
-        ssh(server, command + "push", request)
+        # 旧サーバーが未対応のオプションを拒否することで、移行処理の片側だけの実行を防ぐ。
+        ssh(server, command + ("push --migrate-myid" if migrate else "push"), request)
+        if migrate:
+            if read_files(folder) != files:
+                raise SyncError("反映中にPCの設定が変わりました。旧JSONを残しました。再取得して確認してください。")
+            (folder / LEGACY_LOGIN).unlink()
+            del files[LEGACY_LOGIN]
         save_state(folder, server, files)
         print("設定を反映しました。日誌DBは変更していません。")
 

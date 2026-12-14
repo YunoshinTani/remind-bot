@@ -43,12 +43,65 @@ class SchoolTests(unittest.TestCase):
         if capture:
             self.assertTrue(command.endswith(" pull"))
             return export_snapshot(self.root)
-        self.assertTrue(command.endswith(" push"))
-        apply_settings(self.root, data)
+        self.assertTrue(command.endswith((" push", " push --migrate-myid")))
+        apply_settings(self.root, data, migrate_myid=command.endswith("--migrate-myid"))
         return b""
 
     def sync(self, action):
         school.sync(self.folder, self.server, action)
+
+    def prepare_myid_migration(self):
+        path = self.root / "config.toml"
+        url = ("https://myid-app.net/app/mobile_myid/v3/study-plan/get-class-plan-daily-list?"
+               "organizationCd=001&tenantCd=t&tenantId=i&memberCd=m&memberId=123&processMode=0&systemCd=2")
+        path.write_text(path.read_text(encoding="utf-8").replace('source = "file"', 'source = "myid"')
+                        .replace('url = ""', f'url = "{url}"'), encoding="utf-8")
+        env = b"DISCORD_TOKEN=x\nMYID_AUTHORIZATION=Basic sample\nMYID_SECURITY_ID=test\n"
+        (self.root / ".env").write_bytes(env + b"MYID_LOGIN_FILE=myid-login.local.json\n")
+        (self.root / "myid-login.local.json").write_text(json.dumps({
+            "clientType": "mobile-myid",
+            "headers": {"authorization": "Basic sample", "securityid": "test", "x-requested-by": "true"},
+            "body": {"id": "sample", "password": "fake-password", "isMobile": True, "systemCd": "",
+                     "organizationCd": "001", "tenantCd": "t", "tenantId": "i",
+                     "memberCd": "m", "memberId": "123", "processMode": 0},
+        }), encoding="utf-8")
+        self.sync("pull")
+        (self.folder / ".env").write_bytes(env + b"MYID_LOGIN_ID=sample\nMYID_LOGIN_PASSWORD=fake-password\n")
+
+    def test_migration_only_removes_a_matching_login_file_after_backup(self):
+        self.prepare_myid_migration()
+        before = read_files(self.root)
+        self.sync("check")
+        self.assertIn("myid-login.local.json", read_files(self.folder))
+        self.sync("push")
+        self.assertNotIn("myid-login.local.json", read_files(self.folder))
+        self.assertEqual(read_files(self.folder), read_files(self.root))
+        backup, = (self.root / "backups").iterdir()
+        for name in [".env", "myid-login.local.json"]:
+            self.assertEqual((backup / name).read_bytes(), before[name])
+        self.assertEqual(json.loads((self.folder / ".sync.json").read_text())["base"], hashes(read_files(self.root)))
+        self.assertNotIn("fake-password", self.messages.getvalue())
+        self.sync("push")
+        self.assertEqual(self.transport.call_count, 2)
+
+    def test_failed_migration_preserves_legacy_file_on_both_sides(self):
+        self.prepare_myid_migration()
+        before = read_files(self.root)
+        with patch("deployment.apply_update.wait_for_connection", side_effect=RuntimeError("timeout")):
+            with self.assertRaises(RuntimeError):
+                self.sync("push")
+        self.assertEqual(before, read_files(self.root))
+        self.assertEqual(before["myid-login.local.json"], (self.folder / "myid-login.local.json").read_bytes())
+
+    def test_server_rejects_migration_when_login_contents_differ(self):
+        self.prepare_myid_migration()
+        before = read_files(self.root)
+        modified = (self.folder / ".env").read_bytes().replace(b"fake-password", b"other")
+        payload = {"base": hashes(before), "files": encode({".env": modified})}
+        with self.assertRaises(SyncError):
+            apply_settings(self.root, json.dumps(payload).encode(), migrate_myid=True)
+        self.control.assert_not_called()
+        self.assertEqual(before, read_files(self.root))
 
     def test_snapshot_includes_wal_but_never_writes_back_database_or_session(self):
         with closing(sqlite3.connect(self.db)) as db:

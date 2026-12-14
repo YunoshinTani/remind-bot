@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from remind_bot.calendar import Calendar, MyiDAuthError
+from remind_bot.myid import MyiDLogin, login_settings
 from tests.helpers import DiaryFixture, START
 
 
@@ -38,6 +39,71 @@ class MyiDLoginTests(DiaryFixture):
             "MYID_SECURITY_ID": "timetable-sec",
             "MYID_MOBILE_SESSION_KEY": "",
         }
+        self.integrated = {
+            "MYID_LOGIN_ID": "sample-id", "MYID_LOGIN_PASSWORD": "sample-password",
+            "MYID_AUTHORIZATION": self.env["MYID_AUTHORIZATION"], "MYID_SECURITY_ID": self.env["MYID_SECURITY_ID"],
+        }
+
+    def test_env_only_login_reuses_the_timetable_headers_and_query(self):
+        self.path.unlink()
+        response = nullcontext(SimpleNamespace(headers={"MobileSessionKey": "issued"}))
+        with (
+            patch.dict("os.environ", self.integrated, clear=True),
+            patch("remind_bot.myid.LOGIN_OPENER.open", return_value=response) as login,
+            patch("remind_bot.calendar.urlopen", return_value=BytesIO(b'{"dailyPlan": []}')) as get,
+        ):
+            Calendar(self.config, self.store).get_http(START)
+        post = login.call_args.args[0]
+        self.assertEqual(post.full_url, "https://myid-app.net/app/login?clientType=mobile-myid")
+        self.assertEqual(post.get_header("X-requested-by"), "true")
+        self.assertEqual(json.loads(post.data), {
+            "id": "sample-id", "password": "sample-password", "isMobile": True,
+            "organizationCd": "sample-school", "systemCd": "", "tenantCd": "sample",
+            "tenantId": "sample", "processMode": 0, "memberCd": "sample-code", "memberId": "sample-member",
+        })
+        request = get.call_args.args[0]
+        for key in ("Authorization", "Securityid"):
+            self.assertEqual(post.get_header(key), request.get_header(key))
+            self.assertIsNotNone(post.get_header(key))
+            self.assertNotIn(key, post.headers)
+        self.assertEqual(request.get_header("Mobilesessionkey"), "issued")
+        self.assertNotIn("sample-password", request.full_url)
+
+    def test_standard_json_and_env_reuse_a_session(self):
+        settings = login_settings(self.integrated, self.config.calendar_url)
+        self.path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+        legacy = {**self.env, **{key: self.integrated[key] for key in ("MYID_AUTHORIZATION", "MYID_SECURITY_ID")}}
+        with patch.object(MyiDLogin, "login", return_value="same") as login, patch(
+            "remind_bot.calendar.urlopen", side_effect=lambda *a, **kw: BytesIO(b'{"dailyPlan": []}')
+        ):
+            for env in (legacy, self.integrated):
+                with patch.dict("os.environ", env, clear=True):
+                    Calendar(self.config, self.store).get_http(START)
+        login.assert_called_once()
+
+    def test_incomplete_env_or_invalid_context_fails_before_login(self):
+        url = self.config.calendar_url
+        for env, endpoint in [
+            ({**self.integrated, "MYID_LOGIN_ID": ""}, url),
+            ({**self.integrated, "MYID_LOGIN_PASSWORD": ""}, url),
+            ({**self.integrated, "MYID_LOGIN_FILE": self.path.name}, url),
+            ({**self.integrated, "MYID_SECURITY_ID": ""}, url),
+            (self.integrated, url.replace("memberCd=", "missing=")),
+            (self.integrated, url + "&memberId=other"),
+            (self.integrated, url.replace("processMode=0", "processMode=bad")),
+            (self.integrated, url.replace("myid-app.net", "example.invalid")),
+        ]:
+            with (
+                self.subTest(endpoint=endpoint),
+                patch.dict("os.environ", env, clear=True),
+                patch("remind_bot.calendar.urlopen") as get,
+                patch("remind_bot.myid.LOGIN_OPENER.open") as login,
+            ):
+                with self.assertRaises(MyiDAuthError) as error:
+                    Calendar(replace(self.config, calendar_url=endpoint), self.store).get_http(START)
+                self.assertNotIn("sample-password", str(error.exception))
+                login.assert_not_called()
+                get.assert_not_called()
 
     def test_login_and_expired_session_retry_share_the_key_across_calendars(self):
         received = []

@@ -33,7 +33,7 @@ WindowsのVS Codeでプロジェクトのルートを開き、**ターミナル 
 | `.env` | 必須 | 可 | Discord・時間割の認証設定 |
 | `calendar.json` | 存在時 | 新規・変更 | `source = "file"` の日程 |
 | `calendar-overrides.json` | 存在時 | 新規・変更 | 日付ごとの上書き |
-| `myid-login.local.json` | 存在時 | 新規・変更 | MyiDのセッションキー自動取得 |
+| `myid-login.local.json` | 存在時 | 旧設定の移行用 | 新規の設定では不要。移行条件は下記を参照 |
 | `data/～.sqlite3` | 存在時 | 不可 | `[storage].database` が指す日誌DBのスナップショット |
 
 SQLiteのバックアップ機能を使い、取得時点で確定した記録をコピーします。その後の通知・回収をPCから巻き戻すことはありません。ログ・PID・MyiDのセッションDB・サーバーのバックアップは取得しません。完全な移行には [運用バックアップ](OPERATIONS.md#9-バックアップと復旧) を使ってください。
@@ -43,9 +43,18 @@ SQLiteのバックアップ機能を使い、取得時点で確定した記録�
 ## MyiDの自動ログインを有効にする
 
 1. 取得した `config.toml` の `[calendar]` で `source = "myid"` と時間割URLを確認します。日程上書き用の `overrides_file` は併用できます。
-2. [ログイン設定の記入例](CONFIGURATION.md#セッションキーを自動取得する場合) に従い、`server.local/current/myid-login.local.json` を作成します。HARそのものは置きません。
-3. 同じフォルダの `.env` に `MYID_LOGIN_FILE="myid-login.local.json"` を設定します。時間割GET用の `MYID_AUTHORIZATION` と `MYID_SECURITY_ID` は残します。自動取得時は `MYID_MOBILE_SESSION_KEY` を空欄にできます。
-4. 設定の確認・反映を実行します。認証の成否は、Discordの `/schedule` で `dailyPlan` を上書きしていない日を指定して確認します。PCでの設定検査ではMyiDへログインしません。
+2. [ログイン設定の記入例](CONFIGURATION.md#セッションキーを自動取得する場合) に従い、`server.local/current/.env` に `MYID_AUTHORIZATION`、`MYID_SECURITY_ID`、`MYID_LOGIN_ID`、`MYID_LOGIN_PASSWORD` を設定します。HARは置きません。
+3. 設定の確認・反映を実行します。Discordの `/schedule` で `dailyPlan` を上書きしていない日を指定すると、時間割の取得を確認できます。PCでの設定検査ではMyiDへログインしません。
+
+### 旧ログインJSONから移行する
+
+1. **公開: 日誌リマインダーボット（学校サーバー）** で新しいコードを先に適用します。新しいコードは旧JSONでも起動できます。
+2. まだ設定を取得していない場合だけ **取得** を実行します。すでにPCで編集済みの場合、再取得すると編集内容が退避されます。
+3. `.env` の `MYID_LOGIN_FILE` 行を削除し、旧JSONの `body.id` と `body.password` をそれぞれ `MYID_LOGIN_ID` と `MYID_LOGIN_PASSWORD` に設定します。既存の `MYID_AUTHORIZATION` と `MYID_SECURITY_ID` は残し、旧JSONと `.sync.json` は編集・削除せずに進めます。
+4. **確認: PCで編集した設定** で、変更対象に `.env` があり、旧JSONのバックアップ案内が出ることを確認します。案内が出ない場合は、ログインと時間割でヘッダーや所属情報が異なっていないか確認してください。
+5. **反映: PCの設定を学校サーバーへ** を実行します。サーバーで旧JSONと新設定の一致を再確認し、旧JSONと変更前の `.env` を `backups/settings-*/` に保管します。反映が成功するとPCの `current/` からも旧JSONが除かれます。
+
+移行時だけ、設定タスクが内容の一致した旧JSONを自動で整理します。反映に失敗したら旧JSONを手動で消さず、エラーとサーバーの稼働状況を確認してください。正常なセッションがあれば引き続き使用するため、移行直後に必ずログインが発生するとは限りません。
 
 ## 競合と再取得
 
